@@ -276,4 +276,91 @@ class V1612WebAndUiTest {
         assertFalse(WebBridge.launchBrowser("https://example.com"));
         assertFalse(WebBridge.launchBrowser("file:///etc/passwd"));
     }
+
+    @Test
+    void pureJavaBaseWebServerDirectPortAccessRebindAndProxySelfBypass(@TempDir Path dir) throws Exception {
+        // 1. WebServer must NEVER reference com.sun.net.httpserver (omitted in Burp Suite's bundled jlink JRE)
+        String wsSrc = java.nio.file.Files.readString(Path.of("src/main/java/themythofcrawl/web/WebServer.java"), StandardCharsets.UTF_8);
+        assertFalse(wsSrc.contains("import com.sun.net.httpserver"),
+                "WebServer must use pure java.base ServerSocket so Burp's bundled JRE never throws NoClassDefFoundError");
+
+        Prefs prefs = Prefs.memory();
+        Workspaces ws = new Workspaces(prefs, Prefs.memory(), dir.resolve("wcrawl.jar").toString());
+        ws.setRoot(dir);
+        Engine e = new Engine(new UiPreview.DemoBridge(), prefs, null);
+        e.open(ws.start("p-port", "PortTest"));
+
+        MainPanel[] ref = new MainPanel[1];
+        SwingUtilities.invokeAndWait(() -> ref[0] = new MainPanel(e, ws, new UiSmokeTest.HeadlessHost(), "p-port"));
+        MainPanel ui = ref[0];
+        try {
+            WebBridge wb = ui.web;
+            String direct = wb.ensureStarted();
+            int p1 = wb.port();
+            assertTrue(p1 > 0);
+            assertEquals("http://127.0.0.1:" + p1, direct);
+            assertEquals(p1, e.localWebPort());
+
+            // 2. Direct manual browser visit to http://127.0.0.1:<port>/ WITHOUT ?k= works immediately
+            java.net.HttpURLConnection conn = (java.net.HttpURLConnection) java.net.URI.create(direct + "/").toURL().openConnection();
+            conn.setInstanceFollowRedirects(false);
+            assertEquals(200, conn.getResponseCode());
+            String setCookie = conn.getHeaderField("Set-Cookie");
+            assertNotNull(setCookie, "Direct manual port access must issue session cookie automatically");
+            assertTrue(setCookie.contains("wcrawl_" + p1 + "="));
+            String pageHtml;
+            try (InputStream in = conn.getInputStream()) {
+                pageHtml = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            assertTrue(pageHtml.contains("WCrawl"));
+
+            // Direct /api/summary on localhost:<port> also works without ?k=
+            java.net.HttpURLConnection apiConn = (java.net.HttpURLConnection)
+                    java.net.URI.create("http://localhost:" + p1 + "/api/summary").toURL().openConnection();
+            assertEquals(200, apiConn.getResponseCode());
+
+            // Cross-site fetch attempt without cookie is blocked (401) — sent via raw Socket since JDK HttpURLConnection strips Sec-* headers
+            try (java.net.Socket s = new java.net.Socket("127.0.0.1", p1)) {
+                s.setSoTimeout(5000);
+                String rawReq = "GET /api/summary HTTP/1.1\r\nHost: 127.0.0.1:" + p1
+                        + "\r\nSec-Fetch-Site: cross-site\r\nConnection: close\r\n\r\n";
+                s.getOutputStream().write(rawReq.getBytes(StandardCharsets.UTF_8));
+                s.getOutputStream().flush();
+                String resp = new String(s.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                assertTrue(resp.startsWith("HTTP/1.1 401 "), "Expected 401 on cross-site fetch, got: " + resp.split("\r\n")[0]);
+            }
+
+            // 3. Engine bypasses ProxyGate and ProxyCapture for WCrawl Web's own loopback port
+            assertTrue(e.isLocalWebService(new Service("127.0.0.1", p1, false)));
+            assertTrue(e.isLocalWebService(new Service("localhost", p1, false)));
+            assertFalse(e.isLocalWebService(new Service("example.com", p1, false)));
+            e.setProxyGate(e.proxyGate().withOn(true));
+            byte[] selfPost = ("POST /api/capture HTTP/1.1\r\nHost: 127.0.0.1:" + p1 + "\r\n\r\n{\"on\":true}")
+                    .getBytes(StandardCharsets.UTF_8);
+            assertEquals(null, e.evaluateProxyIntercept(new Service("127.0.0.1", p1, false), selfPost, direct + "/api/capture"));
+
+            // 4. Custom port rebinding updates port, Engine localWebPort, and header/status bar labels
+            int freePort;
+            try (java.net.ServerSocket probe = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+                freePort = probe.getLocalPort();
+            }
+            String rebound = wb.rebindPort(freePort);
+            assertEquals(freePort, wb.port());
+            assertEquals("http://127.0.0.1:" + freePort, rebound);
+            assertEquals(freePort, e.localWebPort());
+            assertEquals(String.valueOf(freePort), ui.uiPrefs.get(WebBridge.PREF_WEB_PORT));
+
+            SwingUtilities.invokeAndWait(ui::syncWebUiState);
+            java.net.HttpURLConnection c2 = (java.net.HttpURLConnection)
+                    java.net.URI.create(rebound + "/api/summary").toURL().openConnection();
+            assertEquals(200, c2.getResponseCode());
+
+            wb.stopServerAndSync();
+            assertEquals(0, wb.port());
+            assertEquals(0, e.localWebPort());
+        } finally {
+            SwingUtilities.invokeAndWait(ui::dispose);
+            e.close();
+        }
+    }
 }

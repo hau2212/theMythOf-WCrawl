@@ -1,11 +1,11 @@
-# theMythOf-JCrawl (Java / Montoya) - V_16.13_beta
+# theMythOf-JCrawl (Java / Montoya) - V_16.14_beta
 
 Burp Suite extension viết bằng **Java 21 + Montoya API**: bản viết lại toàn bộ của
 [theMythOf-PCrawl](https://github.com/hau2212/theMythOfCrawl) (bản Python / Jython) - đủ mọi chức năng,
 nhanh hơn, có lưu dữ liệu ra đĩa (workspace), **không cần Jython**, và hệ thiết kế tối giản (Linear / Vercel)
 tự thích ứng cả **Light / Dark theme** của Burp Suite lẫn bản Web **WCrawl** (icon vẽ hoàn toàn bằng Java2D, không phụ thuộc emoji).
 
-## Điểm mới V_16.13_beta (Mở bản Web ổn định trong Burp + UI/UX tối giản & WCrawl Web 2 chiều)
+## Điểm mới V_16.14_beta (Sửa dứt điểm lỗi JRE Burp thiếu `jdk.httpserver` + Hiện rõ Port để tự truy cập)
 
 - **Hệ thiết kế hiện đại tối giản (Linear / Vercel Minimalist) trên cả Web & Swing:** nền trung tính tĩnh lặng, **1 màu nhấn duy nhất**, bo góc đồng bộ (`6px–10px`, `999px` cho pill), loại bỏ nền cầu vồng loang cả dòng; màu ngữ nghĩa chỉ bật cho cảnh báo và kết luận phân quyền.
 - **Chống nhảy chữ, cắt chữ & lệch layout:** khóa không gian số (`tabular-nums`, `minWidth` cố định trên `Pill`), `scrollbar-gutter: stable`, tách hoàn toàn lớp Modal / Command Palette (`Ctrl+K`) khỏi luồng cập nhật nền 2 giây, giữ nguyên focus, vùng cuộn và bản nháp đang gõ; thu gọn thanh đầu trang Swing vừa chuẩn `<= 1100px`.

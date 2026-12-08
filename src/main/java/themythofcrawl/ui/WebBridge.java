@@ -64,6 +64,8 @@ final class WebBridge implements WebModel {
     static final int MAX_ROWS = 3000;
     static final int MAX_TEXT = 32_000;
 
+    static final String PREF_WEB_PORT = "ui.webPort";
+
     private final MainPanel ui;
     private WebServer server;
     private javax.swing.JDialog linkDialog;
@@ -76,27 +78,62 @@ final class WebBridge implements WebModel {
     }
 
     // ------------------------------------------------------------------------------------------------ lifecycle
-    /** "Mở WCrawl Web": start the server off-EDT, copy URL, launch system browser, and show URL dialog in Burp. */
+    /**
+     * "Mở WCrawl Web": start the pure-ServerSocket 127.0.0.1 server off-EDT, copy direct URL, update Burp header +
+     * status bar with the active port, and immediately display the Port dialog in Burp (never blocked by Desktop.browse).
+     */
     void open() {
         Thread t = new Thread(() -> {
-            String url;
+            String directUrl;
+            int activePort;
+            String fallbackNote = null;
             try {
-                url = ensureStarted();
-            } catch (Exception e) {
-                SwingUtilities.invokeLater(() -> ui.flash("Không mở được bản web: " + e.getMessage()));
+                int preferred = preferredPort();
+                try {
+                    directUrl = ensureStarted(preferred);
+                } catch (java.io.IOException bindBusy) {
+                    if (preferred > 0) {
+                        fallbackNote = "Port cố định " + preferred + " đang bận, đã tự mở sang port trống.";
+                        directUrl = ensureStarted(0);
+                    } else {
+                        throw bindBusy;
+                    }
+                }
+                activePort = port();
+            } catch (OutOfMemoryError | StackOverflowError fatal) {
+                throw fatal;
+            } catch (Throwable err) {
+                String msg = err.getMessage() != null && !err.getMessage().isBlank()
+                        ? err.getMessage() : err.getClass().getSimpleName();
+                SwingUtilities.invokeLater(() -> {
+                    ui.engine.log("Không mở được WCrawl Web: " + err, null);
+                    ui.flash("Không mở được WCrawl Web: " + msg);
+                    if (!java.awt.GraphicsEnvironment.isHeadless()) {
+                        javax.swing.JOptionPane.showMessageDialog(
+                                Ui.ownerWindow(ui.root()),
+                                "Không mở được cổng 127.0.0.1 cho WCrawl Web:\n" + err,
+                                "WCrawl Web",
+                                javax.swing.JOptionPane.ERROR_MESSAGE);
+                    }
+                });
                 return;
             }
-            boolean opened = launchBrowser(url);
-            final boolean ok = opened;
+            final String finalUrl = directUrl;
+            final int finalPort = activePort;
+            final String note = fallbackNote;
             SwingUtilities.invokeLater(() -> {
-                Ui.copyToClipboard(url);
-                ui.syncStatusBar();
-                ui.engine.log("WCrawl Web đang chạy tại 127.0.0.1:" + port()
-                        + (ok ? " (đã mở trình duyệt & chép link)" : " (đã chép link, dán vào trình duyệt)"), null);
-                ui.flash(ok ? "Đã mở WCrawl Web & chép sẵn link vào clipboard"
-                        : "Đã bật WCrawl Web & chép link vào clipboard");
-                if (!java.awt.GraphicsEnvironment.isHeadless()) {
-                    showUrlDialog(url, ok);
+                try {
+                    Ui.copyToClipboard(finalUrl);
+                    ui.syncWebUiState();
+                    ui.engine.log("WCrawl Web đang mở tại Port " + finalPort + " -> " + finalUrl, null);
+                    ui.flash("WCrawl Web đang mở tại Port " + finalPort + " (" + finalUrl + " - đã chép link)");
+                    if (!java.awt.GraphicsEnvironment.isHeadless()) {
+                        showPortDialog(note);
+                    }
+                } catch (OutOfMemoryError | StackOverflowError fatal) {
+                    throw fatal;
+                } catch (Throwable uiErr) {
+                    ui.engine.log("Lỗi hiển thị hộp thoại WCrawl Web: " + uiErr, null);
                 }
             });
         }, "JCrawl-web-open");
@@ -105,7 +142,7 @@ final class WebBridge implements WebModel {
     }
 
     static boolean launchBrowser(String url) {
-        if (url == null || !url.startsWith("http://127.0.0.1:")) {
+        if (url == null || (!url.startsWith("http://127.0.0.1:") && !url.startsWith("http://localhost:"))) {
             return false;
         }
         try {
@@ -114,8 +151,10 @@ final class WebBridge implements WebModel {
                 java.awt.Desktop.getDesktop().browse(java.net.URI.create(url));
                 return true;
             }
-        } catch (Exception ignored) {
-            // Fall through to OS launcher (Burp's bundled JRE often restricts Desktop.browse)
+        } catch (OutOfMemoryError | StackOverflowError fatal) {
+            throw fatal;
+        } catch (Throwable ignored) {
+            // Fall through to OS launcher (Burp's bundled JRE often restricts or lacks native Desktop.browse)
         }
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         List<String> cmd;
@@ -129,79 +168,290 @@ final class WebBridge implements WebModel {
         try {
             new ProcessBuilder(cmd).redirectErrorStream(true).start();
             return true;
-        } catch (Exception ignored) {
+        } catch (OutOfMemoryError | StackOverflowError fatal) {
+            throw fatal;
+        } catch (Throwable ignored) {
             return false;
         }
     }
 
-    private void showUrlDialog(String url, boolean browserLaunched) {
+    private void showPortDialog(String initialNote) {
         if (linkDialog != null && linkDialog.isDisplayable()) {
             linkDialog.dispose();
         }
-        java.awt.Window owner = Ui.ownerWindow(SwingUtilities.getWindowAncestor(ui.root()));
-        javax.swing.JDialog dlg = new javax.swing.JDialog(owner, "WCrawl Web (127.0.0.1)",
+        int curPort = port();
+        String curUrl = directUrl();
+        themythofcrawl.ui.theme.Theme th = themythofcrawl.ui.theme.Theme.current();
+        java.awt.Window owner = Ui.ownerWindow(ui.root());
+        javax.swing.JDialog dlg = new javax.swing.JDialog(owner, "WCrawl Web - Port " + curPort,
                 java.awt.Dialog.ModalityType.MODELESS);
         dlg.setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);
         dlg.setLayout(new java.awt.BorderLayout(0, themythofcrawl.ui.theme.Theme.SPACE_2));
 
-        String sub = browserLaunched
-                ? "Trình duyệt đã được gọi mở link bên dưới (và đã chép sẵn vào clipboard)."
-                : "Hãy dán link bên dưới vào Chrome / Edge / Firefox trên máy này (đã chép sẵn vào clipboard).";
-        dlg.add(Ui.dialogHeader("Mở WCrawl Web", sub), java.awt.BorderLayout.NORTH);
+        dlg.add(Ui.dialogHeader(
+                "WCrawl Web đang mở (127.0.0.1)",
+                "Bạn có thể tự mở trình duyệt bất kỳ và truy cập trực tiếp theo Port hoặc địa chỉ bên dưới."),
+                java.awt.BorderLayout.NORTH);
 
-        javax.swing.JTextField field = new javax.swing.JTextField(url);
-        field.setEditable(false);
-        field.setFont(themythofcrawl.ui.theme.Theme.current().monoFont);
-        field.setColumns(52);
-        field.selectAll();
+        javax.swing.JTextField portField = new javax.swing.JTextField(String.valueOf(curPort), 8);
+        portField.setEditable(false);
+        portField.setFont(th.monoFont.deriveFont(java.awt.Font.BOLD, th.baseFont.getSize2D() + 5f));
+        portField.setForeground(th.accent.text());
+        portField.setHorizontalAlignment(javax.swing.SwingConstants.CENTER);
 
-        javax.swing.JPanel center = new javax.swing.JPanel(new java.awt.BorderLayout(0, themythofcrawl.ui.theme.Theme.SPACE_2));
-        center.setOpaque(false);
-        center.setBorder(javax.swing.BorderFactory.createEmptyBorder(
+        javax.swing.JLabel liveBadge = Ui.bold("Đang lắng nghe trên 127.0.0.1:" + curPort);
+        liveBadge.setForeground(th.success.text());
+
+        javax.swing.JTextField urlField = new javax.swing.JTextField(curUrl, 34);
+        urlField.setEditable(false);
+        urlField.setFont(th.monoFont);
+
+        javax.swing.JTextField customPortField = new javax.swing.JTextField(String.valueOf(curPort), 7);
+        customPortField.setFont(th.monoFont);
+        customPortField.setToolTipText("Nhập 1024-65535 để cố định port cho các lần sau, hoặc 0 để tự chọn port trống");
+
+        javax.swing.JLabel feedback = Ui.muted(initialNote != null && !initialNote.isBlank()
+                ? initialNote
+                : "Đã tự động chép sẵn địa chỉ " + curUrl + " vào clipboard.");
+        if (initialNote != null && !initialNote.isBlank()) {
+            feedback.setForeground(th.warning.text());
+        }
+
+        javax.swing.JButton copyPortBtn = Ui.secondaryBtn("Chép Port", t -> Icons.copy(t.fg), () -> {
+            String pStr = String.valueOf(port());
+            Ui.copyToClipboard(pStr);
+            feedback.setForeground(themythofcrawl.ui.theme.Theme.current().success.text());
+            feedback.setText("Đã chép Port: " + pStr + " (gõ 127.0.0.1:" + pStr + " vào trình duyệt)");
+        });
+
+        javax.swing.JButton copyUrlBtn = Ui.tonalBtn("Chép Link", t -> Icons.copy(t.accent.text()), t -> t.accent, () -> {
+            String u = directUrl();
+            Ui.copyToClipboard(u);
+            feedback.setForeground(themythofcrawl.ui.theme.Theme.current().success.text());
+            feedback.setText("Đã chép địa chỉ: " + u);
+        });
+
+        Runnable applyCustomPort = () -> {
+            String raw = customPortField.getText() == null ? "" : customPortField.getText().trim();
+            int targetPort;
+            try {
+                targetPort = raw.isEmpty() ? 0 : Integer.parseInt(raw);
+            } catch (NumberFormatException nfe) {
+                feedback.setForeground(themythofcrawl.ui.theme.Theme.current().danger.text());
+                feedback.setText("Port không hợp lệ: hãy nhập số từ 1024 đến 65535 (hoặc 0 để tự chọn).");
+                return;
+            }
+            if (targetPort != 0 && (targetPort < 1024 || targetPort > 65535)) {
+                feedback.setForeground(themythofcrawl.ui.theme.Theme.current().danger.text());
+                feedback.setText("Port phải nằm trong khoảng 1024 - 65535 (hoặc nhập 0 để tự chọn port trống).");
+                return;
+            }
+            try {
+                String nextUrl = rebindPort(targetPort);
+                int np = port();
+                portField.setText(String.valueOf(np));
+                urlField.setText(nextUrl);
+                customPortField.setText(String.valueOf(np));
+                liveBadge.setText("Đang lắng nghe trên 127.0.0.1:" + np);
+                dlg.setTitle("WCrawl Web - Port " + np);
+                Ui.copyToClipboard(nextUrl);
+                ui.syncWebUiState();
+                ui.engine.log("Đã đổi WCrawl Web sang Port " + np + " -> " + nextUrl, null);
+                feedback.setForeground(themythofcrawl.ui.theme.Theme.current().success.text());
+                feedback.setText("Đã đổi sang Port " + np + " và chép sẵn " + nextUrl + " vào clipboard.");
+            } catch (Exception ex) {
+                feedback.setForeground(themythofcrawl.ui.theme.Theme.current().danger.text());
+                feedback.setText("Không mở được Port " + targetPort + " (có thể đang bận): " + ex.getMessage());
+            }
+        };
+        customPortField.addActionListener(e -> applyCustomPort.run());
+        javax.swing.JButton changePortBtn = Ui.secondaryBtn("Đổi Port", t -> Icons.refresh(t.fg), applyCustomPort);
+
+        javax.swing.JPanel grid = new javax.swing.JPanel(new java.awt.GridBagLayout());
+        grid.setOpaque(false);
+        grid.setBorder(javax.swing.BorderFactory.createEmptyBorder(
                 themythofcrawl.ui.theme.Theme.SPACE_1, themythofcrawl.ui.theme.Theme.SPACE_3,
-                themythofcrawl.ui.theme.Theme.SPACE_1, themythofcrawl.ui.theme.Theme.SPACE_3));
-        center.add(field, java.awt.BorderLayout.CENTER);
-        center.add(Ui.muted("Mẹo: giữ nguyên tab đang chạy — link chứa khóa phiên riêng chỉ dùng cục bộ trên 127.0.0.1."),
-                java.awt.BorderLayout.SOUTH);
-        dlg.add(center, java.awt.BorderLayout.CENTER);
+                themythofcrawl.ui.theme.Theme.SPACE_2, themythofcrawl.ui.theme.Theme.SPACE_3));
 
-        javax.swing.JButton copyBtn = Ui.solidPrimary("Chép link & Đóng", t -> Icons.copy(t.accent.onSolid()), () -> {
-            Ui.copyToClipboard(url);
-            ui.flash("Đã chép link WCrawl Web");
+        java.awt.GridBagConstraints gc = new java.awt.GridBagConstraints();
+        gc.insets = new java.awt.Insets(4, 4, 4, 6);
+        gc.anchor = java.awt.GridBagConstraints.WEST;
+
+        // Row 0: Open Port
+        gc.gridx = 0;
+        gc.gridy = 0;
+        gc.weightx = 0;
+        gc.fill = java.awt.GridBagConstraints.NONE;
+        grid.add(Ui.bold("Port đang mở:"), gc);
+
+        javax.swing.JPanel portRow = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
+        portRow.setOpaque(false);
+        portRow.add(portField);
+        portRow.add(copyPortBtn);
+        portRow.add(liveBadge);
+        gc.gridx = 1;
+        gc.weightx = 1;
+        gc.fill = java.awt.GridBagConstraints.HORIZONTAL;
+        grid.add(portRow, gc);
+
+        // Row 1: Direct URL
+        gc.gridx = 0;
+        gc.gridy = 1;
+        gc.weightx = 0;
+        gc.fill = java.awt.GridBagConstraints.NONE;
+        grid.add(Ui.bold("Địa chỉ truy cập:"), gc);
+
+        javax.swing.JPanel urlRow = new javax.swing.JPanel(new java.awt.BorderLayout(6, 0));
+        urlRow.setOpaque(false);
+        urlRow.add(urlField, java.awt.BorderLayout.CENTER);
+        urlRow.add(copyUrlBtn, java.awt.BorderLayout.EAST);
+        gc.gridx = 1;
+        gc.weightx = 1;
+        gc.fill = java.awt.GridBagConstraints.HORIZONTAL;
+        grid.add(urlRow, gc);
+
+        // Row 2: Custom port
+        gc.gridx = 0;
+        gc.gridy = 2;
+        gc.weightx = 0;
+        gc.fill = java.awt.GridBagConstraints.NONE;
+        grid.add(Ui.muted("Đổi port cố định:"), gc);
+
+        javax.swing.JPanel customRow = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
+        customRow.setOpaque(false);
+        customRow.add(customPortField);
+        customRow.add(changePortBtn);
+        customRow.add(Ui.muted("(1024-65535, hoặc 0 = tự chọn port trống)"));
+        gc.gridx = 1;
+        gc.weightx = 1;
+        gc.fill = java.awt.GridBagConstraints.HORIZONTAL;
+        grid.add(customRow, gc);
+
+        // Row 3: Manual browser guide & live feedback
+        gc.gridx = 0;
+        gc.gridy = 3;
+        gc.gridwidth = 2;
+        gc.weightx = 1;
+        gc.fill = java.awt.GridBagConstraints.HORIZONTAL;
+        javax.swing.JPanel notes = new javax.swing.JPanel(new java.awt.GridLayout(2, 1, 0, 2));
+        notes.setOpaque(false);
+        notes.add(Ui.muted("Cách tự vào: mở Chrome / Edge / Firefox / trình duyệt Burp -> gõ 127.0.0.1:"
+                + curPort + " hoặc localhost:" + curPort));
+        notes.add(feedback);
+        grid.add(notes, gc);
+
+        dlg.add(grid, java.awt.BorderLayout.CENTER);
+
+        javax.swing.JButton stopBtn = Ui.dangerBtn("Tắt Web", t -> Icons.stop(t.danger.text()), () -> {
+            stopServerAndSync();
+            ui.flash("Đã tắt WCrawl Web");
             dlg.dispose();
         });
         javax.swing.JButton openBtn = Ui.secondaryBtn("Mở trình duyệt", t -> Icons.globe(t.fg), () -> {
-            Thread bt = new Thread(() -> launchBrowser(url), "JCrawl-web-browse");
+            String target = directUrl();
+            feedback.setForeground(themythofcrawl.ui.theme.Theme.current().info.text());
+            feedback.setText("Đang gọi trình duyệt mở " + target + " (nếu không tự bật, hãy dán link vào trình duyệt)...");
+            Thread bt = new Thread(() -> launchBrowser(target), "JCrawl-web-browse");
             bt.setDaemon(true);
             bt.start();
         });
+        javax.swing.JButton copyCloseBtn = Ui.solidPrimary("Chép Link & Đóng", t -> Icons.copy(t.accent.onSolid()), () -> {
+            String target = directUrl();
+            Ui.copyToClipboard(target);
+            ui.flash("Đã chép " + target + " (Port " + port() + " vẫn đang mở)");
+            dlg.dispose();
+        });
         javax.swing.JButton closeBtn = Ui.secondaryBtn("Đóng", null, dlg::dispose);
-        javax.swing.JPanel footer = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 8, 8));
+
+        javax.swing.JPanel footer = new javax.swing.JPanel(new java.awt.BorderLayout(8, 0));
         footer.setOpaque(false);
-        footer.add(closeBtn);
-        footer.add(openBtn);
-        footer.add(copyBtn);
+        footer.setBorder(javax.swing.BorderFactory.createEmptyBorder(4, 12, 10, 12));
+        javax.swing.JPanel leftFoot = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+        leftFoot.setOpaque(false);
+        leftFoot.add(stopBtn);
+        javax.swing.JPanel rightFoot = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 8, 0));
+        rightFoot.setOpaque(false);
+        rightFoot.add(closeBtn);
+        rightFoot.add(openBtn);
+        rightFoot.add(copyCloseBtn);
+        footer.add(leftFoot, java.awt.BorderLayout.WEST);
+        footer.add(rightFoot, java.awt.BorderLayout.EAST);
         dlg.add(footer, java.awt.BorderLayout.SOUTH);
 
-        dlg.getRootPane().setDefaultButton(copyBtn);
+        dlg.getRootPane().setDefaultButton(copyCloseBtn);
         dlg.pack();
         dlg.setLocationRelativeTo(owner);
         linkDialog = dlg;
         dlg.setVisible(true);
-        field.requestFocusInWindow();
-        field.selectAll();
+        dlg.toFront();
+        urlField.requestFocusInWindow();
+        urlField.selectAll();
+    }
+
+    int preferredPort() {
+        if (ui == null || ui.uiPrefs == null) {
+            return 0;
+        }
+        String raw = ui.uiPrefs.get(PREF_WEB_PORT);
+        if (raw == null || raw.isBlank()) {
+            return 0;
+        }
+        try {
+            int p = Integer.parseInt(raw.trim());
+            return (p >= 1024 && p <= 65535) ? p : 0;
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
     }
 
     synchronized String ensureStarted() throws java.io.IOException {
-        if (server == null) {
-            server = new WebServer(this);
+        return ensureStarted(preferredPort());
+    }
+
+    synchronized String ensureStarted(int requestedPort) throws java.io.IOException {
+        if (server == null || !server.running()) {
+            server = new WebServer(this, Math.max(0, requestedPort), true);
+            server.start();
         }
-        server.start();
-        return server.url();
+        ui.engine.setLocalWebPort(server.port());
+        return server.directUrl();
+    }
+
+    synchronized String rebindPort(int newPort) throws java.io.IOException {
+        if (newPort != 0 && (newPort < 1024 || newPort > 65535)) {
+            throw new IllegalArgumentException("Port phải là 0 hoặc nằm trong khoảng 1024-65535");
+        }
+        if (server != null && server.running() && newPort > 0 && server.port() == newPort) {
+            if (ui.uiPrefs != null) {
+                ui.uiPrefs.set(PREF_WEB_PORT, String.valueOf(newPort));
+            }
+            return server.directUrl();
+        }
+        WebServer next = new WebServer(this, newPort, true);
+        next.start();
+        WebServer old = server;
+        server = next;
+        if (old != null) {
+            old.stop();
+        }
+        ui.engine.setLocalWebPort(next.port());
+        if (ui.uiPrefs != null) {
+            ui.uiPrefs.set(PREF_WEB_PORT, String.valueOf(newPort));
+        }
+        return next.directUrl();
+    }
+
+    synchronized String directUrl() {
+        return server == null || !server.running() ? "" : server.directUrl();
     }
 
     synchronized int port() {
-        return server == null ? 0 : server.port();
+        return server == null || !server.running() ? 0 : server.port();
+    }
+
+    void stopServerAndSync() {
+        stop();
+        Ui.onEdt(ui::syncWebUiState);
     }
 
     synchronized void stop() {
@@ -213,6 +463,9 @@ final class WebBridge implements WebModel {
         if (server != null) {
             server.stop();
             server = null;
+        }
+        if (ui != null && ui.engine != null) {
+            ui.engine.setLocalWebPort(0);
         }
     }
 

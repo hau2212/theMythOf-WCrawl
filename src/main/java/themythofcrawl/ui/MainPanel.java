@@ -128,6 +128,8 @@ public final class MainPanel {
     private final JButton actionStatusBtn = new JButton();
     private final ModernToggleSwitch actionQuickSwitch = new ModernToggleSwitch(false, true);
     private JPanel actionControlBar;
+    private JButton webBtn;
+    private JButton webCompactBtn;
     private final JButton options = new JButton();
     private final JButton detach = new JButton();
     private final JButton workspace = new JButton();
@@ -605,9 +607,34 @@ public final class MainPanel {
             left.put(autoPush.statusLine(), () -> AutoPushDialog.open(this));
         }
         java.util.LinkedHashMap<String, Runnable> right = new java.util.LinkedHashMap<>();
-        right.put(web.port() > 0 ? "Bản web (beta): đang chạy" : "Mở bản web (beta)", this::openWeb);
+        int wp = web.port();
+        right.put(wp > 0 ? "WCrawl Web: 127.0.0.1:" + wp + " (Port " + wp + ")" : "Mở WCrawl Web", this::openWeb);
         right.put(Diagnostics.VERSION, () -> selectTab(log.panel));
         shell.setStatus(left, right);
+    }
+
+    /** Updates top header Web buttons and bottom status bar with the currently bound 127.0.0.1 port. */
+    void syncWebUiState() {
+        int wp = web.port();
+        int h24 = Theme.current().scaled(24);
+        String txt = wp > 0 ? ":" + wp : "Web";
+        int w = Theme.current().scaled(wp > 0 ? 68 : 52);
+        String tip = wp > 0
+                ? "WCrawl Web đang mở tại Port " + wp + " (http://127.0.0.1:" + wp + ") - bấm để xem Port / đổi Port"
+                : "Mở WCrawl Web trên 127.0.0.1 và hiện Port đang mở";
+        for (JButton b : new JButton[] {webBtn, webCompactBtn}) {
+            if (b != null) {
+                b.setText(txt);
+                b.setPreferredSize(new Dimension(w, h24));
+                b.setMaximumSize(new Dimension(w + 4, h24));
+                b.setToolTipText(tip);
+            }
+        }
+        if (headerPanel != null) {
+            headerPanel.revalidate();
+            headerPanel.repaint();
+        }
+        syncStatusBar();
     }
 
     public void dispose() {
@@ -824,19 +851,35 @@ public final class MainPanel {
         actionControlBar.add(Box.createHorizontalStrut(2));
         actionControlBar.add(actionQuickSwitch);
 
-        JButton webBtn = Ui.tonalBtn("Web", t -> Icons.globe(t.accent.text(), 11), t -> t.accent);
+        webBtn = Ui.tonalBtn("Web", t -> Icons.globe(t.accent.text(), 11), t -> t.accent);
         webBtn.setIconTextGap(3);
         webBtn.setMargin(new Insets(1, 4, 1, 4));
         webBtn.setPreferredSize(new Dimension(Theme.current().scaled(52), h24));
-        webBtn.setMaximumSize(new Dimension(Theme.current().scaled(54), h24));
+        webBtn.setMaximumSize(new Dimension(Theme.current().scaled(56), h24));
         webBtn.addActionListener(Ui.safe(e -> openWeb()));
         themythofcrawl.ui.kit.RichHoverCard.install(webBtn, new themythofcrawl.ui.kit.RichHoverCard.Spec(
                 "Mở WCrawl Web",
-                "Mở giao diện quản trị WCrawl trên trình duyệt (127.0.0.1) đồng bộ đầy đủ dữ liệu & thao tác với Burp.",
+                "Khởi động máy chủ local 127.0.0.1 và hiện rõ số Port đang mở để bạn tự truy cập trên trình duyệt.",
                 null,
                 t -> Icons.globe(t.accent.text(), 14),
                 t -> t.accent,
-                () -> web.port() > 0 ? "Đang chạy trên 127.0.0.1:" + web.port() : "Bấm để mở ngay trên trình duyệt"));
+                () -> web.port() > 0 ? "Đang mở Port " + web.port() + " (http://127.0.0.1:" + web.port() + ")"
+                        : "Bấm để bật & xem Port đang mở"));
+
+        webCompactBtn = Ui.tonalBtn("Web", t -> Icons.globe(t.accent.text(), 11), t -> t.accent);
+        webCompactBtn.setIconTextGap(3);
+        webCompactBtn.setMargin(new Insets(1, 4, 1, 4));
+        webCompactBtn.setPreferredSize(new Dimension(Theme.current().scaled(52), h24));
+        webCompactBtn.setMaximumSize(new Dimension(Theme.current().scaled(56), h24));
+        webCompactBtn.addActionListener(Ui.safe(e -> openWeb()));
+        themythofcrawl.ui.kit.RichHoverCard.install(webCompactBtn, new themythofcrawl.ui.kit.RichHoverCard.Spec(
+                "Mở WCrawl Web",
+                "Khởi động máy chủ local 127.0.0.1 và hiện rõ số Port đang mở để bạn tự truy cập trên trình duyệt.",
+                null,
+                t -> Icons.globe(t.accent.text(), 14),
+                t -> t.accent,
+                () -> web.port() > 0 ? "Đang mở Port " + web.port() + " (http://127.0.0.1:" + web.port() + ")"
+                        : "Bấm để bật & xem Port đang mở"));
 
         options.setIcon(Icons.themed(t -> Icons.withChevron(Icons.gear(t.fg), t.fg)));
         options.setMargin(new Insets(0, 1, 0, 1));
@@ -980,7 +1023,10 @@ public final class MainPanel {
         headerRightCompact = new JPanel();
         headerRightCompact.setLayout(new BoxLayout(headerRightCompact, BoxLayout.X_AXIS));
         headerRightCompact.setOpaque(false);
+        webCompactBtn.setAlignmentY(Component.CENTER_ALIGNMENT);
         compactControlsBtn.setAlignmentY(Component.CENTER_ALIGNMENT);
+        headerRightCompact.add(webCompactBtn);
+        headerRightCompact.add(Box.createHorizontalStrut(3));
         headerRightCompact.add(compactControlsBtn);
         headerRightCompact.setVisible(false);
 
@@ -1028,6 +1074,11 @@ public final class MainPanel {
 
     private JPopupMenu compactControlsMenu() {
         JPopupMenu m = new JPopupMenu();
+        int wp = web.port();
+        m.add(Ui.item(wp > 0 ? "WCrawl Web đang mở: Port " + wp + " (127.0.0.1:" + wp + ")..."
+                : "Mở WCrawl Web (hiện Port 127.0.0.1)...",
+                t -> Icons.globe(t.accent.text(), 13), this::openWeb));
+        m.addSeparator();
         Engine.Stats st = engine.stats();
         SendDispatcher.Snapshot q = engine.queue();
         int waiting = q.queued() + q.inFlight();
@@ -1489,6 +1540,10 @@ public final class MainPanel {
             m.add(it);
         }
         m.addSeparator();
+        int wp = web.port();
+        m.add(Ui.item(wp > 0 ? "WCrawl Web đang mở: Port " + wp + " (127.0.0.1:" + wp + ")..."
+                : "Mở WCrawl Web (hiện Port 127.0.0.1)...",
+                t -> Icons.globe(t.accent.text(), 13), this::openWeb));
         m.add(Ui.item("Quản lý Loại Node & Icon (Folder / Link / Button...)...", Icons::sliders, this::openNodeTypeManager));
         m.add(Ui.item("Quản lý API Tag & Chính sách REFRESH...", Icons::tag, this::openTagManager));
         JMenu helpMenu = new JMenu("Hướng dẫn & Trợ giúp");

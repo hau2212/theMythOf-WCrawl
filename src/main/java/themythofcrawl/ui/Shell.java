@@ -285,13 +285,15 @@ final class Shell {
         p.removeAll();
         Theme th = Theme.current();
         for (Map.Entry<String, Runnable> e : parts.entrySet()) {
-            JLabel l = new JLabel(e.getKey());
-            l.setFont(th.smallFont);
-            l.setForeground(th.muted);
+            String txt = e.getKey();
+            boolean webActive = txt != null && txt.startsWith("WCrawl Web:");
+            JLabel l = new JLabel(txt);
+            l.setFont(webActive ? th.smallBoldFont : th.smallFont);
+            l.setForeground(webActive ? th.accent.text() : th.muted);
             if (e.getValue() != null) {
                 Runnable r = e.getValue();
                 l.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-                l.setToolTipText("Bấm để mở");
+                l.setToolTipText(webActive ? "Bấm để xem hoặc đổi Port WCrawl Web" : "Bấm để mở");
                 l.addMouseListener(new MouseAdapter() {
                     @Override
                     public void mousePressed(MouseEvent ev) {
@@ -326,7 +328,8 @@ final class Shell {
             c.setForeground(th.muted);
         }
         for (Component c : statusRight.getComponents()) {
-            c.setForeground(th.muted);
+            boolean webActive = c instanceof JLabel jl && jl.getText() != null && jl.getText().startsWith("WCrawl Web:");
+            c.setForeground(webActive ? th.accent.text() : th.muted);
         }
     }
 

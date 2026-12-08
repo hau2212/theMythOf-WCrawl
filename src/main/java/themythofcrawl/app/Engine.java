@@ -2044,11 +2044,31 @@ public final class Engine {
         return null;
     }
 
+    private volatile int localWebPort;
+
+    /** Registers the active 127.0.0.1 WCrawl Web port (or 0 when stopped) so Proxy handlers never capture or block it. */
+    public void setLocalWebPort(int port) {
+        this.localWebPort = Math.max(0, port);
+    }
+
+    public int localWebPort() {
+        return localWebPort;
+    }
+
+    public boolean isLocalWebService(Service svc) {
+        int p = localWebPort;
+        if (p <= 0 || svc == null || svc.port() != p || svc.host() == null) {
+            return false;
+        }
+        String h = svc.host().trim();
+        return "127.0.0.1".equals(h) || "localhost".equalsIgnoreCase(h);
+    }
+
     /** Proxy capture: a cheap check here, the rest on the single capture thread (stable API numbers). */
     public void onProxyMessage(Message msg) {
         Message m = msg;
         Config c = config;
-        if (!c.captureEnabled || closed) {
+        if (!c.captureEnabled || closed || m == null || isLocalWebService(m.service())) {
             return;
         }
         if (m.request() != null && HttpBytes.header(m.request(), SKIP_HEADER) != null) {
@@ -2120,7 +2140,7 @@ public final class Engine {
 
     public ProxyInterceptOutcome evaluateProxyIntercept(Service svc, byte[] request, String url) {
         Config c = config;
-        if (closed || svc == null || request == null) {
+        if (closed || svc == null || request == null || isLocalWebService(svc)) {
             return null;
         }
         String[] rl = Text.requestLine(request);
@@ -3852,7 +3872,7 @@ public final class Engine {
     /** Called by the Proxy response handler for browser traffic only (never for JCrawl's own sends). Never blocks. */
     public void tapProxy(Message m) {
         ProxyTap t = proxyTap;
-        if (t == null || closed || m == null) {
+        if (t == null || closed || m == null || isLocalWebService(m.service())) {
             return;
         }
         try {
