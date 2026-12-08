@@ -1,9 +1,19 @@
-# theMythOf-JCrawl (Java / Montoya) - V_15.11_beta
+# theMythOf-JCrawl (Java / Montoya) - V_16.12_beta
 
 Burp Suite extension viết bằng **Java 21 + Montoya API**: bản viết lại toàn bộ của
 [theMythOf-PCrawl](https://github.com/hau2212/theMythOfCrawl) (bản Python / Jython) - đủ mọi chức năng,
-nhanh hơn, có lưu dữ liệu ra đĩa (workspace), **không cần Jython**, và giao diện tự thích ứng cả
-**Light / Dark theme** của Burp Suite (icon vẽ hoàn toàn bằng Java2D, không phụ thuộc emoji).
+nhanh hơn, có lưu dữ liệu ra đĩa (workspace), **không cần Jython**, và hệ thiết kế tối giản (Linear / Vercel)
+tự thích ứng cả **Light / Dark theme** của Burp Suite lẫn bản Web **WCrawl** (icon vẽ hoàn toàn bằng Java2D, không phụ thuộc emoji).
+
+## Điểm mới V_16.12_beta (Tái kiến trúc UI/UX tối giản + WCrawl Web đồng bộ 2 chiều)
+
+- **Hệ thiết kế hiện đại tối giản (Linear / Vercel Minimalist) trên cả Web & Swing:** nền trung tính tĩnh lặng, **1 màu nhấn duy nhất**, bo góc đồng bộ (`6px–10px`, `999px` cho pill), loại bỏ nền cầu vồng loang cả dòng; màu ngữ nghĩa chỉ bật cho cảnh báo và kết luận phân quyền.
+- **Chống nhảy chữ, cắt chữ & lệch layout:** khóa không gian số (`tabular-nums`, `minWidth` cố định trên `Pill`), `scrollbar-gutter: stable`, tách hoàn toàn lớp Modal / Command Palette (`Ctrl+K`) khỏi luồng cập nhật nền 2 giây, giữ nguyên focus, vùng cuộn và bản nháp đang gõ; thu gọn thanh đầu trang Swing vừa chuẩn `<= 1100px`.
+- **WCrawl Web đồng bộ 2 chiều đầy đủ với Engine:** tạo/đổi/xóa nhánh, xếp nhánh API mới, chọn nhiều dòng để thao tác hàng loạt, **Sửa & gửi request trực tiếp (Composer)**, Test quyền từng vai trò hoặc hàng loạt, thêm/sửa/bật-tắt Vai trò kèm giải mã JWT, ghi/đóng Lỗi, cấu hình Cổng chặn Proxy, sửa Request đang chặn trước khi Cho qua, nạp Excel (dán TSV/CSV hoặc đọc `.xlsx`), đọc/sửa Server Round và chỉnh toàn bộ Cài đặt (kiểm tra Regex tức thì).
+- **Hiển thị đầy đủ cho workflow cá nhân cục bộ (`127.0.0.1`):** Raw HTTP request/response, header/cookie vai trò và cấu hình Server/Elastic hiển thị rõ, không che (bảo vệ bằng khóa phiên một lần, cookie `HttpOnly; SameSite=Strict`, kiểm tra `Host` / `Origin` / `X-WCrawl: 1`, CSP chặt). Chi tiết: `docs/V16_12_PLAN.md`.
+
+![WCrawl V_16.12 Tổng quan](docs/images/v16_12_web_tong-quan.png)
+![WCrawl V_16.12 API (tối)](docs/images/v16_12_web_api_dark.png)
 
 ## Điểm mới V_15.11_beta (WCrawl, bản giao diện web, beta)
 

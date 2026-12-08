@@ -138,15 +138,19 @@ public class Card extends JPanel {
         Color fill = subtleTint && tok != null ? tok.fill() : t.surfaceAlt;
         Graphics2D g2 = (Graphics2D) g.create();
         try {
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             int w = getWidth();
             int h = getHeight();
+            int arc = t.scaled(Theme.RADIUS_CARD);
             g2.setColor(fill);
-            g2.fillRect(0, 0, w - 1, h - 1);
+            g2.fillRoundRect(0, 0, w - 1, h - 1, arc, arc);
             g2.setColor(t.border);
-            g2.drawRect(0, 0, w - 1, h - 1);
+            g2.drawRoundRect(0, 0, w - 1, h - 1, arc, arc);
             if (subtleTint && tok != null) {
+                int barW = Math.max(2, t.scaled(3));
+                int inset = Math.max(3, arc / 2);
                 g2.setColor(tok.base());
-                g2.fillRect(0, 1, Math.max(2, t.scaled(3)), Math.max(0, h - 2));
+                g2.fillRoundRect(1, inset, barW, Math.max(0, h - inset * 2), barW, barW);
             }
         } finally {
             g2.dispose();

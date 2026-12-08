@@ -43,14 +43,16 @@ final class BranchColorPainter implements ThemedTree.RowDecorator {
         if (tok == null) {
             return;
         }
-        // V_12.9: nothing is drawn inside the indentation any more (Burp's tight indent put the rails on top of the
-        // expand arrows); the colour is a strip on the tree's left edge plus, optionally, a light tint of the row
+        // V_16.12: Linear/Vercel calm neutral rows — subtle whisper tint on folder headers (0.24) and ultra-soft
+        // tint (0.16) on API rows in RAIL_TINT mode, plus a clean 3px left edge indicator.
+        Object last = path.getLastPathComponent();
+        boolean folderHeader = last instanceof Node n && n.kind == Node.Kind.FOLDER;
         if (style == BranchColors.Style.RAIL_TINT) {
-            g.setColor(Theme.mix(tree.getBackground(), tok.fill(), 0.6));
+            g.setColor(Theme.mix(tree.getBackground(), tok.fill(), folderHeader ? 0.24 : 0.16));
             g.fillRect(0, b.y, tree.getWidth(), b.height);
         }
         g.setColor(tok.base());
-        g.fillRect(0, b.y, stripWidth(tree), b.height);
+        g.fillRoundRect(0, b.y + 1, stripWidth(tree), Math.max(2, b.height - 2), 3, 3);
     }
 
     /** Width of the colour strip on the tree's left edge (fits in the margin before the first expand arrow). */

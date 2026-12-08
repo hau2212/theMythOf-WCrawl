@@ -41,6 +41,7 @@ public class Pill extends JComponent {
     private Runnable onClick;
     private Dimension cachedPref;
     private int fixedHeight = -1;
+    private int minWidth = -1;
 
     public Pill(String text) {
         this(text, t -> t.neutral, null);
@@ -167,6 +168,15 @@ public class Pill extends JComponent {
         return this;
     }
 
+    /** Reserves a minimum width (unscaled px) so changing numbers never shift adjacent toolbar controls. */
+    public Pill setMinWidth(int px) {
+        this.minWidth = px;
+        cachedPref = null;
+        revalidate();
+        repaint();
+        return this;
+    }
+
     public Pill setActive(boolean active) {
         if (this.active != active) {
             this.active = active;
@@ -233,7 +243,8 @@ public class Pill extends JComponent {
         int hPad = Math.round((padding.left + padding.right) * resolvedTheme.scale);
         int vPad = Math.round((padding.top + padding.bottom) * resolvedTheme.scale);
         int h = fixedHeight > 0 ? resolvedTheme.scaled(fixedHeight) : Math.max(18, Math.max(ih, th) + vPad);
-        cachedPref = new Dimension(Math.max(16, iw + tw + dw + hPad), h);
+        int minW = minWidth > 0 ? resolvedTheme.scaled(minWidth) : 16;
+        cachedPref = new Dimension(Math.max(minW, iw + tw + dw + hPad), h);
         return new Dimension(cachedPref);
     }
 
@@ -278,8 +289,9 @@ public class Pill extends JComponent {
             g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             int w = getWidth();
             int h = getHeight();
+            int arc = radius >= 999 ? h : resolvedTheme.scaled(Math.max(0, radius));
             g2.setColor(fill);
-            g2.fillRect(0, 0, w - 1, h - 1);
+            g2.fillRoundRect(0, 0, w - 1, h - 1, arc, arc);
 
             if (progress >= 0) {
                 int margin = Math.max(4, Math.min(8, h / 3));
@@ -287,16 +299,16 @@ public class Pill extends JComponent {
                 int barH = Math.max(2, resolvedTheme.scaled(2));
                 int by = h - barH - 2;
                 g2.setColor(resolvedTheme.border);
-                g2.fillRect(margin, by, barW, barH);
+                g2.fillRoundRect(margin, by, barW, barH, barH, barH);
                 int fillW = (int) Math.round(barW * progress);
                 if (fillW > 0) {
                     g2.setColor(active && solidWhenActive ? tok.onSolid() : tok.solidFill());
-                    g2.fillRect(margin, by, Math.max(barH, fillW), barH);
+                    g2.fillRoundRect(margin, by, Math.max(barH, fillW), barH, barH, barH);
                 }
             }
 
             g2.setColor(border);
-            g2.drawRect(0, 0, w - 1, h - 1);
+            g2.drawRoundRect(0, 0, w - 1, h - 1, arc, arc);
 
             int cx = Math.round(padding.left * resolvedTheme.scale);
             if (cachedIcon != null) {
@@ -318,7 +330,7 @@ public class Pill extends JComponent {
                 int dx = cx + Theme.SPACE_1;
                 int dy = (h - d) / 2;
                 g2.setColor(cachedTrailingDot);
-                g2.fillRect(dx, dy, d, d);
+                g2.fillOval(dx, dy, d, d);
             }
         } finally {
             g2.dispose();

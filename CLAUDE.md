@@ -27,10 +27,14 @@ themythofcrawl.ui.UiPreview <outDir>`; `-Dlaf=com.formdev.flatlaf.FlatDarkLaf` f
 - `app/Engine` is the core (capture, branches, replay per role, held requests, logging). It reaches Burp only
   through the `Bridge` interface, so it is tested with a stub bridge.
 - `core/` pure rules and helpers (Config, Hierarchy, ProxyInterceptQueue, ForwardDeliveryGuard, BranchColors...).
-- `ui/` Swing UI (`MainPanel` + one class per tab). Colours come from `ui/theme/Theme` tokens only.
-- `web/` WCrawl web UI (beta, V_15.11): `WebServer` (JDK HttpServer on 127.0.0.1, threads `JCrawl-web-N`), `WebGuard`
-  (Host / secret cookie / Origin + `X-WCrawl` checks), `WebModel`; `ui/WebBridge` implements it on the EDT. Static page in
-  `src/main/resources/web/` (no build step, no external URLs, data only through `textContent`). Never expose secrets there.
+- `ui/` Swing UI (`MainPanel` + one class per tab) using Linear/Vercel minimalist Design System tokens from
+  `ui/theme/Theme` (compact header `<= 1100px`, 6–10 px radii, calm tree rows).
+- `web/` WCrawl web UI (beta, V_16.12): `WebServer` (JDK HttpServer on 127.0.0.1, threads `JCrawl-web-N`), `WebGuard`
+  (Host / secret cookie / Origin + `X-WCrawl` checks), `WebModel`; `ui/WebBridge` implements full bidirectional sync
+  with `Engine` (fast state reads/mutations on the EDT; blocking `composer-send`, `server-patch`, and file reads on the
+  `JCrawl-web-N` thread). Static UI in `src/main/resources/web/` (plain JS, zero build step, zero external URLs,
+  untrusted HTTP content rendered only via `textContent`). Full request/role/server values are shown unmasked locally
+  on `127.0.0.1` for the owner's personal debugging.
 - `project/`, `collab/`, `server/`, `excel/` team project, Google Sheet / shared folder sync, tracking server,
   Excel read/write. `store/` workspaces on disk.
 

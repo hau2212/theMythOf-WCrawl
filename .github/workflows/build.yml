@@ -86,14 +86,13 @@ jobs:
           ## theMythOf-JCrawl \`${TAG}\` (${CHANNEL})
 
           > Phát hành **bất biến (immutable)** từ commit \`${GITHUB_SHA:0:7}\`. Mọi bản phát hành trước đó được giữ nguyên tuyệt đối, không chỉnh sửa hay ghi đè.
-          > Theo \`VERSIONING.md\`: đổi kiến trúc (thêm máy chủ web nội bộ) trên nền 14.11 -> **\`V_15.11_beta\`** (kênh beta, bản thử dành riêng cho giao diện web).
+          > Theo \`VERSIONING.md\`: đổi kiến trúc giao diện đồng bộ hai chiều WCrawl Web + Swing -> **\`V_16.12_beta\`**.
 
           ### Điểm mới trong \`${TAG}\`
 
-          1. **WCrawl, bản giao diện web (beta):** trong Burp bấm **Mở bản web (beta)** (thanh trạng thái, hoặc Ctrl+K gõ "web"). Trình duyệt mở dữ liệu của Burp trên \`127.0.0.1\`: Tổng quan, API, Nhánh, Phân quyền, Lỗi, Vai trò, Chờ xử lý, Excel, Server, Nhật ký, Cài đặt; sáng / tối; dùng được trên điện thoại cùng máy.
-          2. **Làm được trên web:** bật / tắt Ghi API; request đang chặn: Cho qua, Cho qua không lưu, Để sau, Hủy request; Chờ đẩy: Đẩy / Bỏ qua. Việc khác vẫn làm trong Burp.
-          3. **An toàn:** chỉ nghe 127.0.0.1, khóa ngẫu nhiên mỗi lần mở, cookie HttpOnly, chặn Host lạ, POST phải có header riêng và cùng nguồn, CSP chặt. Token, cookie, mật khẩu không bao giờ hiện ở web.
-          4. Bộ tên mới, ngắn (Ghi API, Test quyền, Nghi lỗi, Lỗi quyền, Chưa xếp nhánh...). Giao diện Swing trong Burp giữ nguyên như V_14.11.
+          1. **Hệ thiết kế hiện đại tối giản (Linear / Vercel Minimalist):** thống nhất bo góc 6px–10px, nền trung tính tĩnh lặng, bỏ màu cầu vồng loang cả dòng, chỉ bật màu ngữ nghĩa khi có cảnh báo/lỗi; khóa kích thước số (\`tabular-nums\`, \`scrollbar-gutter: stable\`, \`minWidth\`) chống nhảy chữ và cắt chữ.
+          2. **WCrawl Web UI đầy đủ thao tác đồng bộ với Engine:** tạo/đổi/xóa nhánh, xếp nhánh API mới, chạy Test quyền theo vai trò, Sửa & gửi request trực tiếp (Composer), quản lý Vai trò & giải mã JWT, ghi/đóng lỗi, cấu hình Cổng chặn Proxy, nạp Excel, đọc/sửa Server Round, lưu Cài đặt và Command Palette (\`Ctrl+K\`).
+          3. **Giao diện Swing trong Burp gọn sạch:** thanh điều khiển đầu trang gọn < 960px không cắt chữ, thanh công cụ Thu thập tối giản không đứt nhãn, thẻ Hộp việc và các hộp thoại/form bo góc hiện đại.
 
           Tải file \`${JAR}\` rồi nạp vào Burp (\`Extensions > Installed > Add > Java\`).
           EOF

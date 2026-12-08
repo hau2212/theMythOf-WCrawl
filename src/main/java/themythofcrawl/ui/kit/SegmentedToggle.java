@@ -174,12 +174,14 @@ public class SegmentedToggle extends JPanel {
         Theme t = Theme.current();
         Graphics2D g2 = (Graphics2D) g.create();
         try {
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             int w = getWidth();
             int h = getHeight();
+            int arc = t.scaled(Theme.RADIUS_SM + 2);
             g2.setColor(t.surfaceAlt);
-            g2.fillRect(0, 0, w - 1, h - 1);
+            g2.fillRoundRect(0, 0, w - 1, h - 1, arc, arc);
             g2.setColor(t.border);
-            g2.drawRect(0, 0, w - 1, h - 1);
+            g2.drawRoundRect(0, 0, w - 1, h - 1, arc, arc);
         } finally {
             g2.dispose();
         }
@@ -265,7 +267,7 @@ public class SegmentedToggle extends JPanel {
                     Math.round(2 * t.scale), Math.round(6 * t.scale));
             int w = iw + (label.isEmpty() ? 0 : fm.stringWidth(label)) + pad.left + pad.right;
             int h = fixedHeight > 0
-                    ? Math.max(16, t.scaled(fixedHeight) - 6)
+                    ? Math.max(16, t.scaled(fixedHeight) - 4)
                     : Math.max(20, Math.max(ih, fm.getHeight()) + pad.top + pad.bottom);
             pref = new Dimension(Math.max(22, w), h);
             return new Dimension(pref);
@@ -288,12 +290,13 @@ public class SegmentedToggle extends JPanel {
                 g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
                 int w = getWidth();
                 int h = getHeight();
+                int arc = t.scaled(Theme.RADIUS_SM);
                 if (fill != null) {
                     g2.setColor(fill);
-                    g2.fillRect(0, 0, w - 1, h - 1);
+                    g2.fillRoundRect(0, 0, w - 1, h - 1, arc, arc);
                     if (selected && opt.softFill) {
                         g2.setColor(tok.border());
-                        g2.drawRect(0, 0, w - 1, h - 1);
+                        g2.drawRoundRect(0, 0, w - 1, h - 1, arc, arc);
                     }
                 }
                 int x = Math.round(6 * t.scale);

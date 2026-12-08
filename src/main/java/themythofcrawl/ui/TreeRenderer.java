@@ -1279,10 +1279,10 @@ public final class TreeRenderer extends JComponent implements TreeCellRenderer, 
                 int ry = (h - sq) / 2;
                 for (int i = 0; i < nl.roleCount; i++) {
                     g2.setColor(nl.roleColors[i]);
-                    g2.fillRect(rx, ry, sq, sq);
+                    g2.fillRoundRect(rx, ry, sq, sq, 3, 3);
                     if (activeSelected) {
                         g2.setColor(th.selectionFg);
-                        g2.drawRect(rx, ry, sq - 1, sq - 1);
+                        g2.drawRoundRect(rx, ry, sq - 1, sq - 1, 3, 3);
                     }
                     rx += sq + sqGap;
                 }
@@ -1291,13 +1291,15 @@ public final class TreeRenderer extends JComponent implements TreeCellRenderer, 
             int pillH = Math.max(th.scaled(15), h - th.scaled(7));
             int pillY = (h - pillH) / 2;
             int ip = th.scaled(6);
+            int chipArc = th.scaled(Theme.RADIUS_SM);
             for (int i = 0; i < nl.chipCount; i++) {
                 Chip ch = nl.chips[i];
                 int chx = ch.x + (ch.x >= af ? shift : 0);
+                int arc = ch.squareRadius ? th.scaled(4) : chipArc;
                 g2.setColor(ch.fill);
-                g2.fillRect(chx, pillY, ch.w - 1, pillH - 1);
+                g2.fillRoundRect(chx, pillY, ch.w - 1, pillH - 1, arc, arc);
                 g2.setColor(ch.border);
-                g2.drawRect(chx, pillY, ch.w - 1, pillH - 1);
+                g2.drawRoundRect(chx, pillY, ch.w - 1, pillH - 1, arc, arc);
                 int cx = chx + ip;
                 if (ch.icon != null) {
                     ch.icon.paintIcon(this, g2, cx, pillY + (pillH - ch.icon.getIconHeight()) / 2);

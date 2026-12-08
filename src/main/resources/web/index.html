@@ -10,41 +10,97 @@
 <script src="/app.js" defer></script>
 </head>
 <body>
-<a class="skip" href="#main">Bỏ qua menu</a>
+<a class="skip" href="#main">Chuyển tới nội dung chính</a>
 <div class="wc" id="app">
-  <nav class="side" id="side" aria-label="Menu">
+  <aside class="side" id="side" aria-label="Điều hướng chính">
     <div class="brand">
-      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="6" class="logo-bg"></rect><polyline points="6,8 9.5,18 13,11 16.5,18 20,8" class="logo-w"></polyline></svg>
-      <div><div class="brand-name">WCrawl</div><div class="brand-sub" id="brandSub">Bản web beta</div></div>
+      <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+        <rect width="28" height="28" rx="7" class="logo-bg"></rect>
+        <polyline points="6.5,9 10.2,19 14,11.5 17.8,19 21.5,9" class="logo-w"></polyline>
+      </svg>
+      <div class="brand-meta">
+        <div class="brand-row">
+          <span class="brand-name">WCrawl</span>
+          <span class="ver-tag num" id="brandVer">16.12</span>
+        </div>
+        <div class="brand-sub" id="brandSub">Đang kết nối workspace...</div>
+      </div>
     </div>
-    <div id="nav"></div>
-    <div class="side-foot"><span class="dot" id="linkDot"></span><span id="linkText">Đang kết nối Burp...</span></div>
-  </nav>
-  <div class="body">
+
+    <button type="button" class="cmd-trigger" id="sideCmdBtn" title="Mở bảng lệnh nhanh (Ctrl+K)">
+      <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+      <span class="grow trunc">Lệnh nhanh</span>
+      <kbd>Ctrl K</kbd>
+    </button>
+
+    <nav class="nav-scroll" id="nav" aria-label="Danh mục chức năng"></nav>
+
+    <div class="side-foot">
+      <span class="dot" id="linkDot"></span>
+      <span class="foot-label" id="linkText">Đang kết nối Burp...</span>
+    </div>
+  </aside>
+
+  <div class="shell-main">
     <header class="top">
-      <button class="iconbtn menu-btn" id="menuBtn" aria-label="Mở menu" aria-expanded="false" aria-controls="side">
+      <button type="button" class="iconbtn menu-btn" id="menuBtn" aria-label="Mở menu điều hướng" aria-expanded="false" aria-controls="side">
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
       </button>
-      <div class="crumb" id="crumb"></div>
-      <label class="search">
-        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
-        <span class="sr">Tìm trong trang này</span>
-        <input id="q" type="search" placeholder="Tìm API, nhánh, vai trò" autocomplete="off">
-        <kbd>Ctrl K</kbd>
+
+      <div class="crumb" id="crumb" aria-label="Vị trí trang"></div>
+
+      <label class="search" title="Gõ / để lọc nhanh bảng hiện tại">
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+        <span class="sr">Lọc trong trang hiện tại</span>
+        <input id="q" type="search" placeholder="Lọc API, nhánh, vai trò..." autocomplete="off" spellcheck="false">
+        <kbd>/</kbd>
       </label>
-      <div class="pills">
-        <button class="pill" id="capBtn" role="switch" aria-checked="false"><span class="sw"><span class="knob"></span></span>Ghi API</button>
-        <a class="pill" id="heldPill" href="#/cho-xu-ly"><span class="mut">Chặn:</span> <span id="heldText">0 đang chờ</span></a>
-        <span class="pill static" id="accPill"><span class="mut">Tài khoản:</span> <span id="accText">-</span></span>
-        <button class="iconbtn" id="themeBtn" aria-label="Đổi giao diện sáng / tối">
-          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg>
+
+      <div class="top-controls">
+        <button type="button" class="pill ctrl-branch" id="branchBtn" title="Đổi hoặc tạo nhánh đang ghi API">
+          <span class="mut">Nhánh:</span>
+          <span class="pill-val" id="branchText">Toppage</span>
+        </button>
+
+        <button type="button" class="pill" id="capBtn" role="switch" aria-checked="false" title="Bật / tắt Ghi API tự động từ Proxy">
+          <span class="sw"><span class="knob"></span></span>
+          <span>Ghi API</span>
+        </button>
+
+        <button type="button" class="pill" id="autoBtn" role="switch" aria-checked="false" title="Bật / tắt Tự gửi Test quyền cho vai trò đang bật">
+          <span class="sw"><span class="knob"></span></span>
+          <span>Tự gửi</span>
+        </button>
+
+        <button type="button" class="pill" id="gateBtn" title="Cấu hình Cổng chặn Proxy">
+          <span class="dot-sm" id="gateDot"></span>
+          <span>Cổng chặn</span>
+        </button>
+
+        <a class="pill num" id="heldPill" href="#/cho-xu-ly" title="Xem các request đang giữ tại Proxy">
+          <span class="mut">Chờ:</span>
+          <span id="heldText">0</span>
+        </a>
+
+        <button type="button" class="pill ctrl-acc" id="accBtn" title="Chọn tài khoản đang dùng để crawl">
+          <span class="mut">TK:</span>
+          <span class="pill-val" id="accText">tự nhận</span>
+        </button>
+
+        <button type="button" class="iconbtn" id="themeBtn" aria-label="Đổi giao diện sáng / tối" title="Đổi giao diện sáng / tối">
+          <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg>
         </button>
       </div>
     </header>
+
     <div class="banner" id="banner" hidden></div>
-    <div class="content" id="main" tabindex="-1"></div>
+    <div class="qbar" id="queueBar" hidden></div>
+    <main class="content" id="main" tabindex="-1"></main>
   </div>
 </div>
+
+<div class="layer" id="modalRoot" hidden></div>
+<div class="layer" id="paletteRoot" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

@@ -70,17 +70,20 @@ final class Inbox {
         kinds.add(new Kind("Lỗi đang mở", "API đã đánh dấu lỗi, chưa sửa / chưa đóng",
                 t -> Icons.error(t.danger.text(), 16), this::openBugs, "Mở Lỗi", () -> ui.selectTab(ui.bugs.panel)));
 
-        JPanel head = new JPanel(new BorderLayout());
+        JPanel head = new JPanel(new BorderLayout(0, 2));
         head.setOpaque(false);
         JLabel h = new JLabel("Mọi việc đang chờ bạn");
         h.setFont(Theme.current().headingFont);
         head.add(h, BorderLayout.NORTH);
-        head.add(Ui.muted("Mỗi dòng có 1 nút chính. Số đỏ trên thanh bên trái là tổng."), BorderLayout.SOUTH);
-        head.setBorder(BorderFactory.createEmptyBorder(Theme.SPACE_3, Theme.SPACE_4, Theme.SPACE_2, Theme.SPACE_4));
+        head.add(Ui.muted("Tập trung toàn bộ việc cần quyết định về một nơi. Bấm nút bên phải mỗi mục để xử lý ngay."), BorderLayout.SOUTH);
+        head.setBorder(BorderFactory.createEmptyBorder(Theme.SPACE_4, Theme.SPACE_4, Theme.SPACE_2, Theme.SPACE_4));
         panel.add(head, BorderLayout.NORTH);
-        list.setBorder(BorderFactory.createEmptyBorder(0, Theme.SPACE_4, Theme.SPACE_4, Theme.SPACE_4));
+
+        themythofcrawl.ui.kit.Card card = new themythofcrawl.ui.kit.Card();
+        card.setPadding(Theme.SPACE_2, Theme.SPACE_3, Theme.SPACE_2, Theme.SPACE_3);
+        list.setOpaque(false);
         GridBagConstraints g = new GridBagConstraints();
-        g.insets = new Insets(Theme.SPACE_1, 0, Theme.SPACE_1, Theme.SPACE_3);
+        g.insets = new Insets(Theme.SPACE_2, Theme.SPACE_1, Theme.SPACE_2, Theme.SPACE_3);
         g.anchor = GridBagConstraints.WEST;
         int row = 0;
         for (Kind k : kinds) {
@@ -93,12 +96,14 @@ final class Inbox {
             JLabel c = new JLabel("0");
             c.setFont(Theme.current().headingFont);
             c.setHorizontalAlignment(JLabel.RIGHT);
+            c.setPreferredSize(new java.awt.Dimension(Theme.current().scaled(36), Theme.current().scaled(24)));
+            c.setMinimumSize(new java.awt.Dimension(Theme.current().scaled(36), Theme.current().scaled(24)));
             countLabels.add(c);
             list.add(c, g);
             g.gridx = 2;
             g.weightx = 1;
             g.fill = GridBagConstraints.HORIZONTAL;
-            JPanel text = new JPanel(new BorderLayout());
+            JPanel text = new JPanel(new BorderLayout(0, 2));
             text.setOpaque(false);
             JLabel t = new JLabel(k.title());
             t.setFont(Theme.current().boldFont);
@@ -112,11 +117,12 @@ final class Inbox {
             buttons.add(b);
             list.add(b, g);
         }
-        g.gridy = row;
-        g.gridx = 0;
-        g.weighty = 1;
-        list.add(new JLabel(" "), g);
-        panel.add(MainPanel.scroll(list), BorderLayout.CENTER);
+        card.setBody(list);
+        JPanel outer = new JPanel(new BorderLayout());
+        outer.setOpaque(false);
+        outer.setBorder(BorderFactory.createEmptyBorder(0, Theme.SPACE_4, Theme.SPACE_4, Theme.SPACE_4));
+        outer.add(card, BorderLayout.NORTH);
+        panel.add(MainPanel.scroll(outer), BorderLayout.CENTER);
         recount(true);
     }
 

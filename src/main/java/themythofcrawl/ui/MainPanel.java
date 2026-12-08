@@ -671,7 +671,7 @@ public final class MainPanel {
         captureToggle.onChange(idx -> update(x -> x.captureEnabled = idx == 1));
 
         sendModeToggle = new SegmentedToggle(
-                new SegmentedToggle.Option("Không gửi", "Chỉ ghi lại API, không tự gửi bằng vai trò.", t -> t.slate,
+                new SegmentedToggle.Option("Chỉ bắt", "Chỉ ghi lại API, không tự gửi bằng vai trò.", t -> t.slate,
                         (t, sel) -> Icons.hide(sel ? t.slate.onSolid() : t.muted, 12), false),
                 new SegmentedToggle.Option("Tự gửi", "Bắt xong tự gửi ngay bằng mọi vai trò đang bật.", t -> t.success,
                         (t, sel) -> Icons.send(sel ? t.success.onSolid() : t.success.text(), 12), false));
@@ -679,7 +679,8 @@ public final class MainPanel {
         sendModeToggle.setSelectedIndex(c.autoSend ? 1 : 0);
         sendModeToggle.onChange(idx -> setSendMode(idx == 1));
 
-        queue.setPadding(2, 3, 2, 3);
+        queue.setPadding(2, 5, 2, 5);
+        queue.setMinWidth(68);
         queue.setVisible(false);   // V_9.3: shown only while requests wait to be sent
         queue.setFixedHeight(24);
         queue.onClick(() -> {
@@ -689,7 +690,7 @@ public final class MainPanel {
         });
 
         dest.setMaxSegments(2);
-        dest.setCellWidth(36);
+        dest.setCellWidth(72);
         dest.setCellHeight(24);
         dest.setIconResolver(segPath -> Icons.nodeIcon(engine.nodeTypeOf(segPath), Theme.current(), 12));
         dest.onSegmentClick(seg -> {
@@ -702,11 +703,13 @@ public final class MainPanel {
         dest.onDropdown(this::destinationMenu);
         dest.onQuickAdd(() -> addSubfolder(engine.activeBranch().name()));
 
-        todo.setPadding(2, 3, 2, 3);
+        todo.setPadding(2, 5, 2, 5);
+        todo.setMinWidth(52);
         todo.setFixedHeight(24);
         todo.onClick(this::todoMenu);
 
-        status.setPadding(2, 3, 2, 3);
+        status.setPadding(2, 5, 2, 5);
+        status.setMinWidth(46);
         status.setFixedHeight(24);
         status.onClick(this::statusMenu);
 
@@ -787,37 +790,53 @@ public final class MainPanel {
                     syncProxyInterceptButton();
                 }
             }
+
+            @Override
+            protected void paintComponent(java.awt.Graphics g) {
+                Theme t = Theme.current();
+                int pending = engine.proxyQueue().pendingCount();
+                boolean active = engine.isAnyActionControlActive();
+                Color fill = pending > 0 ? t.danger.fill() : (active ? t.warning.fill() : t.surfaceAlt);
+                Color bd = pending > 0 ? t.danger.border() : (active ? t.warning.border() : t.border);
+                java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+                try {
+                    g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                    int arc = t.scaled(Theme.RADIUS_SM);
+                    g2.setColor(fill);
+                    g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, arc, arc);
+                    g2.setColor(bd);
+                    g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, arc, arc);
+                } finally {
+                    g2.dispose();
+                }
+                super.paintComponent(g);
+            }
         };
         actionControlBar.setLayout(new BoxLayout(actionControlBar, BoxLayout.X_AXIS));
-        actionControlBar.setOpaque(true);
+        actionControlBar.setOpaque(false);
+        actionControlBar.setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 3));
         actionControlBar.setPreferredSize(null);
-        actionControlBar.setMinimumSize(new Dimension(Theme.current().scaled(104), h24));
-        actionControlBar.setMaximumSize(new Dimension(Theme.current().scaled(160), h24));
+        actionControlBar.setMinimumSize(new Dimension(Theme.current().scaled(92), h24));
+        actionControlBar.setMaximumSize(new Dimension(Theme.current().scaled(148), h24));
         actionStatusBtn.setAlignmentY(Component.CENTER_ALIGNMENT);
         actionQuickSwitch.setAlignmentY(Component.CENTER_ALIGNMENT);
         actionControlBar.add(actionStatusBtn);
-        actionControlBar.add(Box.createHorizontalStrut(1));
-        actionControlBar.add(actionQuickSwitch);
         actionControlBar.add(Box.createHorizontalStrut(2));
+        actionControlBar.add(actionQuickSwitch);
 
-        JButton displayModeBtn = new JButton();
-        displayModeBtn.setIcon(Icons.themed(Icons::displayMode));
-        displayModeBtn.setMargin(new Insets(0, 0, 0, 0));
-        displayModeBtn.setPreferredSize(new Dimension(h24, h24));
-        displayModeBtn.setMaximumSize(new Dimension(h24, h24));
-        displayModeBtn.addActionListener(Ui.safe(e -> {
-            UiDisplayMode next = UiDisplayMode.cycle();
-            UiPrefs.setDisplayMode(uiPrefs, next);
-            if (settings != null) settings.load();
-            flash("Chế độ nút công cụ: " + next.label);
-        }));
-        themythofcrawl.ui.kit.RichHoverCard.install(displayModeBtn, new themythofcrawl.ui.kit.RichHoverCard.Spec(
-                "Đổi chế độ hiển thị nút (3 trạng thái)",
-                "Chuyển nhanh giữa: Chỉ Icon (+ Thẻ mô tả khi rê chuột), Icon + Chữ (mặc định), hoặc Chỉ Chữ (tối giản).",
+        JButton webBtn = Ui.tonalBtn("Web", t -> Icons.globe(t.accent.text(), 11), t -> t.accent);
+        webBtn.setIconTextGap(3);
+        webBtn.setMargin(new Insets(1, 4, 1, 4));
+        webBtn.setPreferredSize(new Dimension(Theme.current().scaled(52), h24));
+        webBtn.setMaximumSize(new Dimension(Theme.current().scaled(54), h24));
+        webBtn.addActionListener(Ui.safe(e -> openWeb()));
+        themythofcrawl.ui.kit.RichHoverCard.install(webBtn, new themythofcrawl.ui.kit.RichHoverCard.Spec(
+                "Mở WCrawl Web",
+                "Mở giao diện quản trị WCrawl trên trình duyệt (127.0.0.1) đồng bộ đầy đủ dữ liệu & thao tác với Burp.",
                 null,
-                t -> Icons.displayMode(t.info.text(), 14),
-                t -> t.info,
-                () -> "Hiện tại: " + UiDisplayMode.current().label));
+                t -> Icons.globe(t.accent.text(), 14),
+                t -> t.accent,
+                () -> web.port() > 0 ? "Đang chạy trên 127.0.0.1:" + web.port() : "Bấm để mở ngay trên trình duyệt"));
 
         options.setIcon(Icons.themed(t -> Icons.withChevron(Icons.gear(t.fg), t.fg)));
         options.setMargin(new Insets(0, 1, 0, 1));
@@ -826,7 +845,7 @@ public final class MainPanel {
         options.addActionListener(Ui.safe(e -> optionsMenu()));
         themythofcrawl.ui.kit.RichHoverCard.install(options, new themythofcrawl.ui.kit.RichHoverCard.Spec(
                 "Tùy chọn nhanh & Danh mục",
-                "Bật/tắt nhanh bộ lọc bắt, giữ chỗ, quản lý Loại Node & Icon, quản lý API Tag [REFRESH] và trợ giúp.",
+                "Bật/tắt nhanh bộ lọc bắt, giữ chỗ, đổi kiểu hiển thị nút, quản lý Loại Node & Icon, API Tag và trợ giúp.",
                 null,
                 t -> Icons.gear(t.fg),
                 t -> t.neutral,
@@ -847,9 +866,10 @@ public final class MainPanel {
 
         workspace.setIcon(Icons.themed(t -> Icons.withChevron(Icons.folder(t.fg), t.fg)));
         workspace.setHorizontalTextPosition(SwingConstants.LEADING);
-        workspace.setMargin(new Insets(0, 1, 0, 1));
-        workspace.setPreferredSize(new Dimension(Theme.current().scaled(70), h24));
-        workspace.setMaximumSize(new Dimension(Theme.current().scaled(96), h24));
+        workspace.setMargin(new Insets(1, 3, 1, 3));
+        workspace.putClientProperty("FlatLaf.style", "arc: 6; margin: 1,3,1,3; iconTextGap: 2; minimumWidth: 0");
+        workspace.setPreferredSize(new Dimension(Theme.current().scaled(68), h24));
+        workspace.setMaximumSize(new Dimension(Theme.current().scaled(76), h24));
         workspace.addActionListener(Ui.safe(e -> workspaceMenu()));
         themythofcrawl.ui.kit.RichHoverCard.install(workspace, new themythofcrawl.ui.kit.RichHoverCard.Spec(
                 "Workspace (Phiên làm việc)",
@@ -875,8 +895,8 @@ public final class MainPanel {
         compactControlsBtn.setIcon(Icons.themed(t -> Icons.withChevron(Icons.sliders(t.fg), t.fg)));
         compactControlsBtn.setHorizontalTextPosition(SwingConstants.LEADING);
         compactControlsBtn.setMargin(new Insets(0, 5, 0, 5));
-        compactControlsBtn.setPreferredSize(new Dimension(Theme.current().scaled(88), h24));
-        compactControlsBtn.setMaximumSize(new Dimension(Theme.current().scaled(96), h24));
+        compactControlsBtn.setPreferredSize(new Dimension(Theme.current().scaled(84), h24));
+        compactControlsBtn.setMaximumSize(new Dimension(Theme.current().scaled(92), h24));
         compactControlsBtn.setToolTipText("Menu: Nhánh đang crawl, Trạng thái, Hàng đợi, Tìm, Chặn & gửi lại, Tùy chọn, Workspace");
         compactControlsBtn.addActionListener(Ui.safe(e -> compactControlsMenu().show(compactControlsBtn, 0, compactControlsBtn.getHeight())));
 
@@ -888,47 +908,19 @@ public final class MainPanel {
         sendModeToggle.setAlignmentY(Component.CENTER_ALIGNMENT);
         queue.setAlignmentY(Component.CENTER_ALIGNMENT);
         headerLeftZone.add(captureToggle);
-        headerLeftZone.add(Box.createHorizontalStrut(2));
+        headerLeftZone.add(Box.createHorizontalStrut(4));
         headerLeftZone.add(sendModeToggle);
-        headerLeftZone.add(Box.createHorizontalStrut(2));
+        headerLeftZone.add(Box.createHorizontalStrut(4));
         headerLeftZone.add(queue);
-
-        // Crisp 24px height-matched vertically centered Dich prefix aligned with Doi and Breadcrumb
-        JLabel destLabel = new JLabel("Nhánh", SwingConstants.CENTER) {
-            @Override
-            public void updateUI() {
-                super.updateUI();
-                Theme t = Theme.current();
-                setFont(t.smallBoldFont);
-                setForeground(t.accent.text());
-                setBackground(t.accent.fill());
-                setBorder(BorderFactory.createCompoundBorder(
-                        BorderFactory.createLineBorder(t.accent.border()),
-                        BorderFactory.createEmptyBorder(0, 4, 0, 4)));
-            }
-        };
-        destLabel.setOpaque(true);
-        destLabel.setFont(Theme.current().smallBoldFont);
-        destLabel.setForeground(Theme.current().accent.text());
-        destLabel.setBackground(Theme.current().accent.fill());
-        destLabel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(Theme.current().accent.border()),
-                BorderFactory.createEmptyBorder(0, 4, 0, 4)));
-        destLabel.setPreferredSize(new Dimension(destLabel.getPreferredSize().width, h24));
-        destLabel.setMinimumSize(new Dimension(destLabel.getPreferredSize().width, h24));
-        destLabel.setMaximumSize(new Dimension(destLabel.getPreferredSize().width + 4, h24));
-        destLabel.setAlignmentY(Component.CENTER_ALIGNMENT);
 
         JSeparator destSep = vSep();
         destSep.setAlignmentY(Component.CENTER_ALIGNMENT);
         JPanel destPrefix = new JPanel();
         destPrefix.setLayout(new BoxLayout(destPrefix, BoxLayout.X_AXIS));
         destPrefix.setOpaque(false);
-        destPrefix.setPreferredSize(new Dimension(destLabel.getPreferredSize().width + 5, h24));
+        destPrefix.add(Box.createHorizontalStrut(4));
         destPrefix.add(destSep);
-        destPrefix.add(Box.createHorizontalStrut(2));
-        destPrefix.add(destLabel);
-        destPrefix.add(Box.createHorizontalStrut(2));
+        destPrefix.add(Box.createHorizontalStrut(4));
 
         JPanel centerZone = new JPanel(new BorderLayout(0, 0));
         headerCenterZone = centerZone;
@@ -940,7 +932,7 @@ public final class MainPanel {
         status.setAlignmentY(Component.CENTER_ALIGNMENT);
         todo.setAlignmentY(Component.CENTER_ALIGNMENT);
         spotlightBtn.setAlignmentY(Component.CENTER_ALIGNMENT);
-        displayModeBtn.setAlignmentY(Component.CENTER_ALIGNMENT);
+        webBtn.setAlignmentY(Component.CENTER_ALIGNMENT);
         options.setAlignmentY(Component.CENTER_ALIGNMENT);
         detach.setAlignmentY(Component.CENTER_ALIGNMENT);
         workspace.setAlignmentY(Component.CENTER_ALIGNMENT);
@@ -968,21 +960,21 @@ public final class MainPanel {
         headerRightFull.add(quietChip);
         headerRightFull.add(Box.createHorizontalStrut(2));
         headerRightFull.add(status);
-        headerRightFull.add(Box.createHorizontalStrut(2));
+        headerRightFull.add(Box.createHorizontalStrut(3));
         headerRightFull.add(todo);
-        headerRightFull.add(Box.createHorizontalStrut(2));
+        headerRightFull.add(Box.createHorizontalStrut(4));
         JSeparator rSep = vSep();
         rSep.setAlignmentY(Component.CENTER_ALIGNMENT);
         headerRightFull.add(rSep);
-        headerRightFull.add(Box.createHorizontalStrut(2));
+        headerRightFull.add(Box.createHorizontalStrut(4));
         headerRightFull.add(spotlightBtn);
-        headerRightFull.add(Box.createHorizontalStrut(1));
-        headerRightFull.add(displayModeBtn);
-        headerRightFull.add(Box.createHorizontalStrut(1));
+        headerRightFull.add(Box.createHorizontalStrut(3));
+        headerRightFull.add(webBtn);
+        headerRightFull.add(Box.createHorizontalStrut(2));
         headerRightFull.add(options);
-        headerRightFull.add(Box.createHorizontalStrut(1));
+        headerRightFull.add(Box.createHorizontalStrut(2));
         headerRightFull.add(detach);
-        headerRightFull.add(Box.createHorizontalStrut(1));
+        headerRightFull.add(Box.createHorizontalStrut(2));
         headerRightFull.add(workspace);
 
         headerRightCompact = new JPanel();
@@ -1000,13 +992,13 @@ public final class MainPanel {
         headerRightCompact.setAlignmentY(Component.CENTER_ALIGNMENT);
         topChromeToggleBtn.setAlignmentY(Component.CENTER_ALIGNMENT);
         rightWrapper.add(actionControlBar);
-        rightWrapper.add(Box.createHorizontalStrut(3));
+        rightWrapper.add(Box.createHorizontalStrut(4));
         rightWrapper.add(headerRightFull);
         rightWrapper.add(headerRightCompact);
         rightWrapper.add(Box.createHorizontalStrut(2));
         rightWrapper.add(topChromeToggleBtn);
 
-        headerRow1 = new JPanel(new BorderLayout(2, 0));
+        headerRow1 = new JPanel(new BorderLayout(4, 0));
         headerRow1.setOpaque(false);
         headerRow1.add(headerLeftZone, BorderLayout.WEST);
         headerRow1.add(centerZone, BorderLayout.CENTER);
@@ -1023,12 +1015,12 @@ public final class MainPanel {
                 Theme t = Theme.current();
                 setBorder(BorderFactory.createCompoundBorder(
                         BorderFactory.createMatteBorder(0, 0, 1, 0, t.border),
-                        BorderFactory.createEmptyBorder(3, 4, 3, 4)));
+                        BorderFactory.createEmptyBorder(4, 6, 4, 6)));
             }
         };
         top.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.current().border),
-                BorderFactory.createEmptyBorder(3, 4, 3, 4)));
+                BorderFactory.createEmptyBorder(4, 6, 4, 6)));
         top.add(headerRow1, BorderLayout.NORTH);
         top.add(headerDrawerRow, BorderLayout.SOUTH);
         return top;
@@ -1124,7 +1116,7 @@ public final class MainPanel {
                 headerRightFull.setVisible(true);
                 headerRightCompact.setVisible(false);
                 dest.setMaxSegments(2);
-                dest.setCellWidth(36);
+                dest.setCellWidth(72);
             } else if (narrow && narrowExpanded) {
                 // Split-screen explicitly expanded: cleanly show drawer row 2 (zero collision!)
                 headerRightCompact.setVisible(false);
@@ -1142,7 +1134,7 @@ public final class MainPanel {
                 }
                 headerDrawerRow.setVisible(true);
                 dest.setMaxSegments(1);
-                dest.setCellWidth(Math.max(48, Math.min(72, (w - 360) / 2)));
+                dest.setCellWidth(Math.max(56, Math.min(80, (w - 360) / 2)));
             } else {
                 // V_8.2 collapsed bar: ONLY the live status controls stay (Capture, Crawl/Gửi, Chặn) + Menu + expand.
                 // Everything else (Đích, Hàng đợi, Trạng thái, Spotlight, Tùy chọn, Workspace...) folds into Menu.
@@ -1156,7 +1148,7 @@ public final class MainPanel {
                     headerCenterZone.setVisible(false);
                 }
                 dest.setMaxSegments(narrow ? 1 : 2);
-                dest.setCellWidth(narrow ? 54 : 68);
+                dest.setCellWidth(narrow ? 64 : 72);
             }
             if (headerCenterZone != null && !compact) {
                 headerCenterZone.setVisible(true);
@@ -1209,18 +1201,12 @@ public final class MainPanel {
         actionStatusBtn.setFont(th.smallBoldFont);
 
         if (pending > 0) {
-            actionControlBar.setBackground(th.danger.fill());
-            actionControlBar.setBorder(BorderFactory.createLineBorder(th.danger.border()));
             actionStatusBtn.setForeground(th.danger.text());
             actionStatusBtn.setIcon(Icons.themed(t -> Icons.strategyShield(t.danger.text(), 12)));
         } else if (active) {
-            actionControlBar.setBackground(th.warning.fill());
-            actionControlBar.setBorder(BorderFactory.createLineBorder(th.warning.border()));
             actionStatusBtn.setForeground(th.warning.text());
             actionStatusBtn.setIcon(Icons.themed(t -> Icons.strategyShield(t.warning.text(), 12)));
         } else {
-            actionControlBar.setBackground(th.surfaceAlt);
-            actionControlBar.setBorder(BorderFactory.createLineBorder(th.border));
             actionStatusBtn.setForeground(th.fg);
             actionStatusBtn.setIcon(Icons.themed(t -> Icons.strategyShield(t.muted, 12)));
         }
@@ -1236,11 +1222,11 @@ public final class MainPanel {
         // Compute exact compact natural width so text never clips AND header stays <= 1100px
         actionStatusBtn.setPreferredSize(null);
         Dimension btnPref = actionStatusBtn.getPreferredSize();
-        int btnW = Math.max(th.scaled(70), Math.min(th.scaled(124), btnPref.width + th.scaled(2)));
+        int btnW = Math.max(th.scaled(60), Math.min(th.scaled(88), btnPref.width + th.scaled(2)));
         actionStatusBtn.setPreferredSize(new Dimension(btnW, h24 - 2));
         actionStatusBtn.setMaximumSize(new Dimension(btnW, h24 - 2));
         Dimension swPref = actionQuickSwitch.getPreferredSize();
-        int totalW = btnW + swPref.width + th.scaled(6);
+        int totalW = btnW + swPref.width + th.scaled(9);
         actionControlBar.setPreferredSize(new Dimension(totalW, h24));
         actionControlBar.setMinimumSize(new Dimension(totalW, h24));
         actionControlBar.setMaximumSize(new Dimension(totalW, h24));
@@ -1309,7 +1295,7 @@ public final class MainPanel {
         String wsName = engine.workspaceName();
         // V_11.6: the button is the project ("Dự án"), with a dot when teammates changed something you have not seen
         String prjName = project != null && project.ready() ? project.config().name : wsName;
-        String shown = prjName.length() <= 8 ? prjName : prjName.substring(0, 7) + "..";
+        String shown = prjName.length() <= 7 ? prjName : prjName.substring(0, 6) + "..";
         int unseen = excel != null && excel.overview != null ? excel.overview.lastUnseen() : 0;
         workspace.setText(unseen > 0 ? shown + " •" : shown);
         workspace.setToolTipText("Dự án " + prjName + " · workspace (tài khoản web) " + wsName
@@ -1328,7 +1314,7 @@ public final class MainPanel {
         }
         rolesChip.setText("Vai trò " + engine.roles().enabledCount() + "/" + engine.roles().count());
         branchChip.setText("Nhánh " + st.branches());
-        status.setText("API " + st.apis() + " · " + st.branches() + " nhánh");
+        status.setText("API " + st.apis());
         status.setToolTipText(st.apis() + " API · " + st.branches() + " nhánh · "
                 + engine.roles().enabledCount() + "/" + engine.roles().count()
                 + " Vai trò — Bấm để xem thống kê chi tiết & nhảy nhanh · " + diag);
@@ -1512,6 +1498,14 @@ public final class MainPanel {
         helpMenu.add(Ui.item("Ý nghĩa Màu & Nhãn Audit", Icons::info, () -> Ui.popover(options, "Màu & nhãn", Help.COLORS)));
         helpMenu.add(Ui.item("Workspace & Lưu trữ", Icons::info, () -> Ui.popover(options, "Workspace", Help.WORKSPACE)));
         m.add(helpMenu);
+        m.add(Ui.item("Đổi chế độ hiển thị nút (" + UiDisplayMode.current().label + ")", Icons::displayMode, () -> {
+            UiDisplayMode next = UiDisplayMode.cycle();
+            UiPrefs.setDisplayMode(uiPrefs, next);
+            if (settings != null) {
+                settings.load();
+            }
+            flash("Chế độ nút công cụ: " + next.label);
+        }));
         m.add(Ui.item("Mở tab Cấu hình chi tiết...", Icons::gear, () -> selectTab(settings.panel)));
         m.add(Ui.item("Reset Dedup Cache (Cho phép bắt lại API cũ)", Icons::refresh, engine::resetDedup));
         m.add(Ui.item("Nhật ký...", Icons::copy, this::openClaudeLog));

@@ -370,7 +370,7 @@ public final class Ui {
                 setBackground(bg);
                 setForeground(fg);
                 setFont(t.boldFont);
-                putClientProperty("FlatLaf.style", String.format("background: #%02X%02X%02X; foreground: #%02X%02X%02X; font: bold",
+                putClientProperty("FlatLaf.style", String.format("arc: 6; background: #%02X%02X%02X; foreground: #%02X%02X%02X; font: bold",
                         bg.getRed(), bg.getGreen(), bg.getBlue(), fg.getRed(), fg.getGreen(), fg.getBlue()));
             }
         };
@@ -443,7 +443,7 @@ public final class Ui {
                 setFont(t.baseFont);
                 setFocusPainted(false);
                 putClientProperty("FlatLaf.style", String.format(
-                        "background: #%02X%02X%02X; foreground: #%02X%02X%02X; borderColor: #%02X%02X%02X; hoverBackground: #%02X%02X%02X",
+                        "arc: 6; iconTextGap: 4; minimumWidth: 0; background: #%02X%02X%02X; foreground: #%02X%02X%02X; borderColor: #%02X%02X%02X; hoverBackground: #%02X%02X%02X",
                         t.surface.getRed(), t.surface.getGreen(), t.surface.getBlue(),
                         t.fg.getRed(), t.fg.getGreen(), t.fg.getBlue(),
                         t.border.getRed(), t.border.getGreen(), t.border.getBlue(),
@@ -486,7 +486,7 @@ public final class Ui {
                 setFont(solid ? t.boldFont : t.mediumFont);
                 setFocusPainted(false);
                 putClientProperty("FlatLaf.style", String.format(
-                        "background: #%02X%02X%02X; foreground: #%02X%02X%02X; borderColor: #%02X%02X%02X; hoverBackground: #%02X%02X%02X; font: %s",
+                        "arc: 6; iconTextGap: 4; minimumWidth: 0; background: #%02X%02X%02X; foreground: #%02X%02X%02X; borderColor: #%02X%02X%02X; hoverBackground: #%02X%02X%02X; font: %s",
                         bg.getRed(), bg.getGreen(), bg.getBlue(),
                         fg.getRed(), fg.getGreen(), fg.getBlue(),
                         bd.getRed(), bd.getGreen(), bd.getBlue(),

@@ -127,21 +127,53 @@ final class TreeTab {
             }
         }));
 
-        JPanel leftBar = Ui.flow(FlowLayout.LEFT, headerBreadcrumb, headerMeta);
-        javax.swing.JComboBox<String> crawlRole = AccessMatrixTab.crawlRoleCombo(engine);
-        crawlRole.setPrototypeDisplayValue("Tự nhận diện (token/cookie)");
-        JButton expandAllBtn = Ui.secondaryBtn("Mở hết", t -> Icons.chevronDown(t.fg, 11));
-        expandAllBtn.setToolTipText("Mở tất cả nhánh, nhóm và API của nhánh");
-        expandAllBtn.addActionListener(Ui.safe(e -> tree.expandFolders(true)));
-        JButton collapseAllBtn = Ui.secondaryBtn("Thu hết", t -> Icons.chevronUp(t.fg, 11));
-        collapseAllBtn.setToolTipText("Thu gọn tất cả nhánh (chuột phải nền Cây: tùy chọn mở app là thu gọn hết)");
-        collapseAllBtn.addActionListener(Ui.safe(e -> tree.expandFolders(false)));
-        JPanel rightBar = Ui.flow(FlowLayout.RIGHT, ui.newTreeViewSwitch(), expandAllBtn, collapseAllBtn, Ui.muted("Crawl bằng:"),
-                crawlRole, focusTreeBtn, sendSelBtn, more, windowBtn);
+        JPanel leftBar = new JPanel();
+        leftBar.setLayout(new javax.swing.BoxLayout(leftBar, javax.swing.BoxLayout.X_AXIS));
+        leftBar.setOpaque(false);
+        headerBreadcrumb.setAlignmentY(java.awt.Component.CENTER_ALIGNMENT);
+        headerMeta.setAlignmentY(java.awt.Component.CENTER_ALIGNMENT);
+        leftBar.add(headerBreadcrumb);
+        leftBar.add(javax.swing.Box.createHorizontalStrut(Theme.SPACE_2));
+        leftBar.add(headerMeta);
 
-        JPanel head = new JPanel(new BorderLayout(Theme.SPACE_1, 0));
+        javax.swing.JComboBox<String> crawlRole = AccessMatrixTab.crawlRoleCombo(engine);
+        crawlRole.setPrototypeDisplayValue("Tự nhận diện (token/cookie)  ");
+        JButton expandAllBtn = Ui.compact(Ui.button("", Icons::chevronDown, "Mở tất cả các nhánh", () -> tree.expandFolders(true)));
+        expandAllBtn.setToolTipText("Mở tất cả nhánh, nhóm và API của nhánh");
+        JButton collapseAllBtn = Ui.compact(Ui.button("", Icons::chevronUp, "Thu gọn tất cả nhánh", () -> tree.expandFolders(false)));
+        collapseAllBtn.setToolTipText("Thu gọn tất cả nhánh");
+
+        JPanel rightBar = new JPanel();
+        rightBar.setLayout(new javax.swing.BoxLayout(rightBar, javax.swing.BoxLayout.X_AXIS));
+        rightBar.setOpaque(false);
+        SegmentedToggle viewSw = ui.newTreeViewSwitch();
+        for (java.awt.Component c : new java.awt.Component[] {viewSw, expandAllBtn, collapseAllBtn, crawlRole, focusTreeBtn, sendSelBtn, more, windowBtn}) {
+            if (c instanceof javax.swing.JComponent jc) {
+                jc.setAlignmentY(java.awt.Component.CENTER_ALIGNMENT);
+            }
+        }
+        rightBar.add(viewSw);
+        rightBar.add(javax.swing.Box.createHorizontalStrut(4));
+        rightBar.add(expandAllBtn);
+        rightBar.add(javax.swing.Box.createHorizontalStrut(2));
+        rightBar.add(collapseAllBtn);
+        rightBar.add(javax.swing.Box.createHorizontalStrut(6));
+        rightBar.add(crawlRole);
+        rightBar.add(javax.swing.Box.createHorizontalStrut(4));
+        rightBar.add(focusTreeBtn);
+        rightBar.add(javax.swing.Box.createHorizontalStrut(4));
+        rightBar.add(sendSelBtn);
+        rightBar.add(javax.swing.Box.createHorizontalStrut(4));
+        rightBar.add(more);
+        rightBar.add(javax.swing.Box.createHorizontalStrut(4));
+        windowBtn.setText("");
+        windowBtn.setToolTipText("Mở cây ra cửa sổ riêng");
+        windowBtn.setMargin(new java.awt.Insets(2, 6, 2, 6));
+        rightBar.add(windowBtn);
+
+        JPanel head = new JPanel(new BorderLayout(Theme.SPACE_2, 0));
         head.setOpaque(false);
-        head.setBorder(BorderFactory.createEmptyBorder(2, Theme.SPACE_1, 2, Theme.SPACE_1));
+        head.setBorder(BorderFactory.createEmptyBorder(3, Theme.SPACE_2, 3, Theme.SPACE_2));
         head.add(leftBar, BorderLayout.CENTER);
         head.add(rightBar, BorderLayout.EAST);
 
@@ -763,9 +795,11 @@ final class TreeTab {
         String path = currentBreadcrumbPath();
         headerBreadcrumb.setPath(path);
         int held = engine.proxyQueue().pendingCount();
-        headerMeta.setText(engine.branches().size() + " nhánh, " + engine.groups().size() + " API"
-                + (held > 0 ? ", " + held + " chờ duyệt" : "")
-                + "  ·  Nhánh đang crawl: " + engine.activeBranch().name());
+        headerMeta.setText(engine.branches().size() + " nhánh · " + engine.groups().size() + " API"
+                + (held > 0 ? " · " + held + " chờ duyệt" : ""));
+        headerMeta.setToolTipText(engine.branches().size() + " nhánh · " + engine.groups().size() + " API"
+                + (held > 0 ? " · " + held + " chờ duyệt" : "")
+                + " · Đang ghi vào: " + engine.activeBranch().name());
         if (window != null) {
             window.setTitle(detachedTitle());
         }

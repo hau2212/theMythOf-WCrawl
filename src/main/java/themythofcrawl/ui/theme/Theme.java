@@ -35,10 +35,10 @@ public final class Theme {
     public static final int SPACE_4 = 16;
     public static final int SPACE_6 = 24;
 
-    /** Corner radii (Burp Suite 2026 style: sharp rectangular & square geometry, zero rounding). */
-    public static final int RADIUS_SM = 0;
-    public static final int RADIUS_CARD = 0;
-    public static final int RADIUS_PILL = 0;
+    /** Corner radii (Linear / Vercel minimalist geometry: 6px controls, 10px cards, 999px pills). */
+    public static final int RADIUS_SM = 6;
+    public static final int RADIUS_CARD = 10;
+    public static final int RADIUS_PILL = 999;
 
     /** Default row heights (clean breathing room for Vietnamese diacritics). */
     public static final int ROW_TABLE = 26;

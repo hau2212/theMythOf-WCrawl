@@ -83,7 +83,7 @@ public class Breadcrumb extends JPanel {
     }
 
     public Breadcrumb setCellWidth(int widthPx) {
-        this.cellWidth = Math.max(64, widthPx);
+        this.cellWidth = Math.max(52, widthPx);
         rebuild();
         return this;
     }
@@ -229,9 +229,9 @@ public class Breadcrumb extends JPanel {
         return l;
     }
 
-    /** Uniform-size sharp rectangular breadcrumb segment cell. */
+    /** Natural-fit rounded breadcrumb segment cell (never clips short names, caps long names cleanly). */
     private static final class SegmentCell extends JComponent {
-        private final int widthPx;
+        private final int maxWidthPx;
         private final int heightPx;
         private final String label;
         private final Icon icon;
@@ -239,8 +239,8 @@ public class Breadcrumb extends JPanel {
         private final Runnable onClick;
         private boolean hovered;
 
-        SegmentCell(int widthPx, int heightPx, String label, Icon icon, boolean active, String tooltip, Runnable onClick) {
-            this.widthPx = widthPx;
+        SegmentCell(int maxWidthPx, int heightPx, String label, Icon icon, boolean active, String tooltip, Runnable onClick) {
+            this.maxWidthPx = maxWidthPx;
             this.heightPx = heightPx;
             this.label = label == null ? "" : label;
             this.icon = icon;
@@ -273,7 +273,14 @@ public class Breadcrumb extends JPanel {
 
         @Override
         public Dimension getPreferredSize() {
-            return new Dimension(widthPx, heightPx);
+            Theme t = Theme.current();
+            Font f = active ? t.smallBoldFont : t.smallFont;
+            FontMetrics fm = getFontMetrics(f);
+            int iw = icon != null ? icon.getIconWidth() + 4 : 0;
+            int natural = 12 + iw + fm.stringWidth(label);
+            int minW = Math.min(maxWidthPx, t.scaled(42));
+            int w = Math.max(minW, Math.min(maxWidthPx, natural));
+            return new Dimension(w, heightPx);
         }
 
         @Override
@@ -295,19 +302,16 @@ public class Breadcrumb extends JPanel {
                 g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
                 int w = getWidth();
                 int h = getHeight();
-                Color bg = active ? (hovered ? t.info.fillStrong() : t.info.fill())
+                int arc = t.scaled(Theme.RADIUS_SM);
+                Color bg = active ? (hovered ? t.accent.fillStrong() : t.accent.fill())
                         : (hovered ? t.hover : t.surface);
-                Color border = active ? t.info.border() : (hovered ? t.info.border() : t.border);
-                Color fg = active ? t.info.text() : t.fg;
+                Color border = active ? t.accent.border() : (hovered ? t.accent.border() : t.border);
+                Color fg = active ? t.accent.text() : t.fg;
 
                 g2.setColor(bg);
-                g2.fillRect(0, 0, w - 1, h - 1);
+                g2.fillRoundRect(0, 0, w - 1, h - 1, arc, arc);
                 g2.setColor(border);
-                g2.drawRect(0, 0, w - 1, h - 1);
-                if (active) {
-                    g2.setColor(t.accent.solidFill());
-                    g2.fillRect(1, h - 3, Math.max(1, w - 2), 2);
-                }
+                g2.drawRoundRect(0, 0, w - 1, h - 1, arc, arc);
 
                 int cx = 6;
                 if (icon != null) {
@@ -321,7 +325,7 @@ public class Breadcrumb extends JPanel {
                 FontMetrics fm = g2.getFontMetrics();
                 int avail = Math.max(8, w - cx - 6);
                 String text = clipText(label, fm, avail);
-                int ty = (h - fm.getHeight()) / 2 + fm.getAscent() - (active ? 1 : 0);
+                int ty = (h - fm.getHeight()) / 2 + fm.getAscent();
                 g2.drawString(text, cx, ty);
             } finally {
                 g2.dispose();
@@ -345,7 +349,7 @@ public class Breadcrumb extends JPanel {
         }
     }
 
-    /** Uniform square (HxH) sharp icon/glyph trigger cell ([<<], [v], [+]). */
+    /** Uniform square (HxH) rounded icon/glyph trigger cell ([<<], [v], [+]). */
     private static final class SquareCell extends JComponent {
         private final int sizePx;
         private final String glyph;
@@ -407,10 +411,11 @@ public class Breadcrumb extends JPanel {
                 g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
                 int w = getWidth();
                 int h = getHeight();
+                int arc = t.scaled(Theme.RADIUS_SM);
                 g2.setColor(hovered ? t.hover : t.surfaceAlt);
-                g2.fillRect(0, 0, w - 1, h - 1);
-                g2.setColor(hovered ? t.info.border() : t.border);
-                g2.drawRect(0, 0, w - 1, h - 1);
+                g2.fillRoundRect(0, 0, w - 1, h - 1, arc, arc);
+                g2.setColor(hovered ? t.accent.border() : t.border);
+                g2.drawRoundRect(0, 0, w - 1, h - 1, arc, arc);
 
                 if (iconFn != null) {
                     Icon ic = iconFn.apply(t);
