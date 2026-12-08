@@ -294,8 +294,10 @@ final class Shell {
                 l.setToolTipText("Bấm để mở");
                 l.addMouseListener(new MouseAdapter() {
                     @Override
-                    public void mouseClicked(MouseEvent ev) {
-                        Ui.safe(x -> r.run()).actionPerformed(null);
+                    public void mousePressed(MouseEvent ev) {
+                        if (ev.getButton() == MouseEvent.BUTTON1) {
+                            Ui.safe(x -> r.run()).actionPerformed(null);
+                        }
                     }
                 });
             }
@@ -344,8 +346,10 @@ final class Shell {
             getAccessibleContext().setAccessibleName(area.title);
             addMouseListener(new MouseAdapter() {
                 @Override
-                public void mouseClicked(MouseEvent e) {
-                    select(area);
+                public void mousePressed(MouseEvent e) {
+                    if (e.getButton() == MouseEvent.BUTTON1) {
+                        select(area);
+                    }
                 }
 
                 @Override

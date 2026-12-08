@@ -263,7 +263,7 @@ public class Breadcrumb extends JPanel {
                 }
 
                 @Override
-                public void mouseClicked(MouseEvent e) {
+                public void mousePressed(MouseEvent e) {
                     if (e.getButton() == MouseEvent.BUTTON1 && onClick != null) {
                         onClick.run();
                     }
@@ -379,7 +379,7 @@ public class Breadcrumb extends JPanel {
                 }
 
                 @Override
-                public void mouseClicked(MouseEvent e) {
+                public void mousePressed(MouseEvent e) {
                     if (e.getButton() == MouseEvent.BUTTON1 && onClick != null) {
                         onClick.accept(SquareCell.this);
                     }

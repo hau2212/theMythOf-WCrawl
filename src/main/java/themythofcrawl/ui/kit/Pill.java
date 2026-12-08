@@ -74,7 +74,7 @@ public class Pill extends JComponent {
             }
 
             @Override
-            public void mouseClicked(MouseEvent e) {
+            public void mousePressed(MouseEvent e) {
                 if (onClick != null && isEnabled() && e.getButton() == MouseEvent.BUTTON1) {
                     onClick.run();
                 }
