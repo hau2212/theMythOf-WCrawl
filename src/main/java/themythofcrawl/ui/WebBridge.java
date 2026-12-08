@@ -66,6 +66,7 @@ final class WebBridge implements WebModel {
 
     private final MainPanel ui;
     private WebServer server;
+    private javax.swing.JDialog linkDialog;
     private AccessMatrix matrixCache;
     private long matrixAt;
     private int matrixSize = -1;
@@ -75,7 +76,7 @@ final class WebBridge implements WebModel {
     }
 
     // ------------------------------------------------------------------------------------------------ lifecycle
-    /** "Mở WCrawl Web": start the server if needed (off the EDT), then open the browser. */
+    /** "Mở WCrawl Web": start the server off-EDT, copy URL, launch system browser, and show URL dialog in Burp. */
     void open() {
         Thread t = new Thread(() -> {
             String url;
@@ -85,32 +86,110 @@ final class WebBridge implements WebModel {
                 SwingUtilities.invokeLater(() -> ui.flash("Không mở được bản web: " + e.getMessage()));
                 return;
             }
-            boolean opened = false;
-            try {
-                if (java.awt.Desktop.isDesktopSupported()
-                        && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
-                    java.awt.Desktop.getDesktop().browse(java.net.URI.create(url));
-                    opened = true;
-                }
-            } catch (Exception ignored) {
-                // fall back to the clipboard
-            }
+            boolean opened = launchBrowser(url);
             final boolean ok = opened;
             SwingUtilities.invokeLater(() -> {
-                if (!ok) {
-                    try {
-                        java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
-                                .setContents(new java.awt.datatransfer.StringSelection(url), null);
-                    } catch (RuntimeException ignored) {
-                        // headless
-                    }
+                Ui.copyToClipboard(url);
+                ui.syncStatusBar();
+                ui.engine.log("WCrawl Web đang chạy tại 127.0.0.1:" + port()
+                        + (ok ? " (đã mở trình duyệt & chép link)" : " (đã chép link, dán vào trình duyệt)"), null);
+                ui.flash(ok ? "Đã mở WCrawl Web & chép sẵn link vào clipboard"
+                        : "Đã bật WCrawl Web & chép link vào clipboard");
+                if (!java.awt.GraphicsEnvironment.isHeadless()) {
+                    showUrlDialog(url, ok);
                 }
-                ui.engine.log("WCrawl Web đang chạy tại 127.0.0.1:" + port() + (ok ? "" : " (đã chép link, dán vào trình duyệt)"), null);
-                ui.flash(ok ? "Đã mở WCrawl Web trong trình duyệt" : "Đã chép link WCrawl Web, dán vào trình duyệt");
             });
         }, "JCrawl-web-open");
         t.setDaemon(true);
         t.start();
+    }
+
+    static boolean launchBrowser(String url) {
+        if (url == null || !url.startsWith("http://127.0.0.1:")) {
+            return false;
+        }
+        try {
+            if (java.awt.Desktop.isDesktopSupported()
+                    && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
+                java.awt.Desktop.getDesktop().browse(java.net.URI.create(url));
+                return true;
+            }
+        } catch (Exception ignored) {
+            // Fall through to OS launcher (Burp's bundled JRE often restricts Desktop.browse)
+        }
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        List<String> cmd;
+        if (os.contains("win")) {
+            cmd = List.of("rundll32", "url.dll,FileProtocolHandler", url);
+        } else if (os.contains("mac")) {
+            cmd = List.of("open", url);
+        } else {
+            cmd = List.of("xdg-open", url);
+        }
+        try {
+            new ProcessBuilder(cmd).redirectErrorStream(true).start();
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void showUrlDialog(String url, boolean browserLaunched) {
+        if (linkDialog != null && linkDialog.isDisplayable()) {
+            linkDialog.dispose();
+        }
+        java.awt.Window owner = Ui.ownerWindow(SwingUtilities.getWindowAncestor(ui.root()));
+        javax.swing.JDialog dlg = new javax.swing.JDialog(owner, "WCrawl Web (127.0.0.1)",
+                java.awt.Dialog.ModalityType.MODELESS);
+        dlg.setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);
+        dlg.setLayout(new java.awt.BorderLayout(0, themythofcrawl.ui.theme.Theme.SPACE_2));
+
+        String sub = browserLaunched
+                ? "Trình duyệt đã được gọi mở link bên dưới (và đã chép sẵn vào clipboard)."
+                : "Hãy dán link bên dưới vào Chrome / Edge / Firefox trên máy này (đã chép sẵn vào clipboard).";
+        dlg.add(Ui.dialogHeader("Mở WCrawl Web", sub), java.awt.BorderLayout.NORTH);
+
+        javax.swing.JTextField field = new javax.swing.JTextField(url);
+        field.setEditable(false);
+        field.setFont(themythofcrawl.ui.theme.Theme.current().monoFont);
+        field.setColumns(52);
+        field.selectAll();
+
+        javax.swing.JPanel center = new javax.swing.JPanel(new java.awt.BorderLayout(0, themythofcrawl.ui.theme.Theme.SPACE_2));
+        center.setOpaque(false);
+        center.setBorder(javax.swing.BorderFactory.createEmptyBorder(
+                themythofcrawl.ui.theme.Theme.SPACE_1, themythofcrawl.ui.theme.Theme.SPACE_3,
+                themythofcrawl.ui.theme.Theme.SPACE_1, themythofcrawl.ui.theme.Theme.SPACE_3));
+        center.add(field, java.awt.BorderLayout.CENTER);
+        center.add(Ui.muted("Mẹo: giữ nguyên tab đang chạy — link chứa khóa phiên riêng chỉ dùng cục bộ trên 127.0.0.1."),
+                java.awt.BorderLayout.SOUTH);
+        dlg.add(center, java.awt.BorderLayout.CENTER);
+
+        javax.swing.JButton copyBtn = Ui.solidPrimary("Chép link & Đóng", t -> Icons.copy(t.accent.onSolid()), () -> {
+            Ui.copyToClipboard(url);
+            ui.flash("Đã chép link WCrawl Web");
+            dlg.dispose();
+        });
+        javax.swing.JButton openBtn = Ui.secondaryBtn("Mở trình duyệt", t -> Icons.globe(t.fg), () -> {
+            Thread bt = new Thread(() -> launchBrowser(url), "JCrawl-web-browse");
+            bt.setDaemon(true);
+            bt.start();
+        });
+        javax.swing.JButton closeBtn = Ui.secondaryBtn("Đóng", null, dlg::dispose);
+        javax.swing.JPanel footer = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 8, 8));
+        footer.setOpaque(false);
+        footer.add(closeBtn);
+        footer.add(openBtn);
+        footer.add(copyBtn);
+        dlg.add(footer, java.awt.BorderLayout.SOUTH);
+
+        dlg.getRootPane().setDefaultButton(copyBtn);
+        dlg.pack();
+        dlg.setLocationRelativeTo(owner);
+        linkDialog = dlg;
+        dlg.setVisible(true);
+        field.requestFocusInWindow();
+        field.selectAll();
     }
 
     synchronized String ensureStarted() throws java.io.IOException {
@@ -126,6 +205,11 @@ final class WebBridge implements WebModel {
     }
 
     synchronized void stop() {
+        if (linkDialog != null) {
+            javax.swing.JDialog d = linkDialog;
+            linkDialog = null;
+            Ui.onEdt(d::dispose);
+        }
         if (server != null) {
             server.stop();
             server = null;

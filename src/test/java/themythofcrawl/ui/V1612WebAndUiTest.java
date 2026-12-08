@@ -271,5 +271,9 @@ class V1612WebAndUiTest {
         String js = resource("/web/app.js");
         assertTrue(js.contains("S.draftBase"), "Settings draft state must track S.draftBase");
         assertTrue(js.contains("actionModes") && js.contains("lock2xx"), "Settings UI must expose actionModes and lock2xx");
+
+        assertFalse(WebBridge.launchBrowser(null));
+        assertFalse(WebBridge.launchBrowser("https://example.com"));
+        assertFalse(WebBridge.launchBrowser("file:///etc/passwd"));
     }
 }
