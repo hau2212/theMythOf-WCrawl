@@ -1,9 +1,17 @@
-# theMythOf-JCrawl (Java / Montoya) - V_16.14_beta
+# theMythOf-JCrawl (Java / Montoya) - V_16.15_beta
 
 Burp Suite extension viết bằng **Java 21 + Montoya API**: bản viết lại toàn bộ của
 [theMythOf-PCrawl](https://github.com/hau2212/theMythOfCrawl) (bản Python / Jython) - đủ mọi chức năng,
 nhanh hơn, có lưu dữ liệu ra đĩa (workspace), **không cần Jython**, và hệ thiết kế tối giản (Linear / Vercel)
 tự thích ứng cả **Light / Dark theme** của Burp Suite lẫn bản Web **WCrawl** (icon vẽ hoàn toàn bằng Java2D, không phụ thuộc emoji).
+
+## Điểm mới V_16.15_beta (Bắt & dừng từng Request trên Web, Menu chuột phải, Ghi sẵn `button "A"`, Temp Path & Role Studio chi tiết)
+
+- **Bắt & dừng thao tác trực tiếp từng Request ngay trên Web (`#heldBar` + `Cổng chặn`):** thanh vàng nổi xuất hiện ở mọi trang ngay khi Proxy dừng request — cho phép sửa Raw HTTP Request / JSON body rồi bấm **Cho qua (gửi tới Server)**, **Cho qua (ẩn Logger++)**, **Giữ trên cây + trả 200 giả (không chạm Server)** hoặc **Hủy (Drop)** chỉ với 1 cú bấm; kèm mẫu bật nhanh bằng chuột phải lên nút `Cổng chặn`.
+- **Menu chuột phải (`Context Menu`) thao tác nhanh trên Web:** chuột phải lên bất kỳ dòng **API** (hỗ trợ chọn dải `Shift+Click`), dòng **Nhánh**, chip **Nút chờ** hoặc nút thanh trên để Test quyền ngay, Test riêng 1 vai trò, Bỏ vào Path / Button, Đưa về Temp Path, Chặn nhanh endpoint ở Proxy (`Dừng hỏi` / `200 giả` / `Drop`), Đổi loại Node, Chép `cURL` đầy đủ (kèm token/cookie không che), Ghi lỗi hoặc Đẩy sang Repeater.
+- **Ghi sẵn nút / phần tử sắp bấm (`button "A"`) — chỉ xuất hiện khi bấm thật có API:** bấm **Nút chờ (`+ Ghi sẵn nút`)** để ghi trước một hoặc hàng loạt nút sắp thao tác (vd: `A, B, Lưu` → `button "A"`). Các nút nằm ở thanh chờ và **không tạo nhánh rỗng làm rác cây**; khi bật **Chờ bấm** trên một nút rồi bấm nút đó trên web mục tiêu, ngay khoảnh khắc có API thực tế đi qua Proxy, nhánh `... > button "A"` (kèm loại Node `button`) mới tự động xuất hiện cùng API vừa bắt!
+- **Vùng trống hứng API mới `Temp Path` (cộng thêm, giữ nguyên toàn bộ luồng cũ):** bật công tắc **Temp Path** trên thanh đầu trang (hoặc mở mục **Crawl > Temp Path**) để mọi API mới chảy vào vùng trống `Temp Path`, xem chi tiết Raw Request rồi tích chọn nhiều API bỏ vào đúng nhánh sẵn có hoặc gắn vào `button "..."` mới chỉ với 1 cú bấm.
+- **Role Studio chi tiết trên trang `Vai trò`:** dán thẳng Raw Request / lệnh `cURL` / `Cookie` / `Bearer` / JSON đăng nhập để **tự trích xuất Token & Cookie**, **1-click tách lẻ từng biến Cookie (`COOKIE_SET`)** hoặc gộp lại, cảnh báo thời hạn `JWT TTL` (`còn X giờ` / `ĐÃ HẾT HẠN`), sắp thứ tự cột (`▲ / ▼`), **Nhân bản vai trò**, **+ Vai trò Khách (bỏ đăng nhập)**, cấu hình **Phạm vi bật/tắt vai trò theo từng Nhánh / API** và **Xem trước Header thực tế** áp lên API trước khi lưu.
 
 ## Điểm mới V_16.14_beta (Sửa dứt điểm lỗi JRE Burp thiếu `jdk.httpserver` + Hiện rõ Port để tự truy cập)
 

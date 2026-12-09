@@ -21,7 +21,7 @@
       <div class="brand-meta">
         <div class="brand-row">
           <span class="brand-name">WCrawl</span>
-          <span class="ver-tag num" id="brandVer">16.14</span>
+          <span class="ver-tag num" id="brandVer">16.15</span>
         </div>
         <div class="brand-sub" id="brandSub">Đang kết nối workspace...</div>
       </div>
@@ -57,9 +57,20 @@
       </label>
 
       <div class="top-controls">
-        <button type="button" class="pill ctrl-branch" id="branchBtn" title="Đổi hoặc tạo nhánh đang ghi API">
+        <button type="button" class="pill ctrl-branch" id="branchBtn" title="Đổi hoặc tạo nhánh đang ghi API (Chuột phải để thao tác nhanh)">
           <span class="mut">Nhánh:</span>
           <span class="pill-val" id="branchText">Toppage</span>
+        </button>
+
+        <button type="button" class="pill" id="stageBtn" title="Ghi sẵn nút sắp bấm (vd: button &quot;A&quot;) — chỉ xuất hiện khi bấm thật có API">
+          <span class="dot-sm" id="stageDot"></span>
+          <span id="stageBtnText">Nút chờ</span>
+        </button>
+
+        <button type="button" class="pill" id="tempBtn" role="switch" aria-checked="false" title="Bật / tắt hứng API mới vào Temp Path (Chuột phải để mở trang Temp Path)">
+          <span class="sw"><span class="knob"></span></span>
+          <span>Temp Path</span>
+          <span class="pill-cnt num" id="tempCnt" hidden>0</span>
         </button>
 
         <button type="button" class="pill" id="capBtn" role="switch" aria-checked="false" title="Bật / tắt Ghi API tự động từ Proxy">
@@ -72,7 +83,7 @@
           <span>Tự gửi</span>
         </button>
 
-        <button type="button" class="pill" id="gateBtn" title="Cấu hình Cổng chặn Proxy">
+        <button type="button" class="pill" id="gateBtn" title="Cổng chặn &amp; Dừng request tại Proxy (Chuột phải để bật nhanh)">
           <span class="dot-sm" id="gateDot"></span>
           <span>Cổng chặn</span>
         </button>
@@ -94,6 +105,8 @@
     </header>
 
     <div class="banner" id="banner" hidden></div>
+    <div class="heldbar" id="heldBar" hidden></div>
+    <div class="stagebar" id="stageBar" hidden></div>
     <div class="qbar" id="queueBar" hidden></div>
     <main class="content" id="main" tabindex="-1"></main>
   </div>
@@ -101,6 +114,7 @@
 
 <div class="layer" id="modalRoot" hidden></div>
 <div class="layer" id="paletteRoot" hidden></div>
+<div class="ctx-layer" id="ctxRoot" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

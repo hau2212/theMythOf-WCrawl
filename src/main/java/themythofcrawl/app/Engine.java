@@ -944,6 +944,267 @@ public final class Engine {
         changes.status();
     }
 
+    // =================================================================== V_16.15 Temp Path + nút ghi sẵn (button "A")
+    /** The additive staging branch: new Proxy APIs land here while Temp Path mode is on. */
+    public static final String TEMP_PATH_BRANCH = "Temp Path";
+
+    /**
+     * A UI element written down before it is clicked (e.g. {@code button "A"} under {@code Đơn hàng}). It stays
+     * off the branch tree until it is armed and a real Proxy API arrives - then the branch appears with that API.
+     */
+    public static final class StagedAction {
+        private final String id;
+        private final String parent;
+        private final String nodeType;
+        private final String label;
+        private final String fullPath;
+        private final long createdAt;
+        private volatile int hits;
+
+        StagedAction(String id, String parent, String nodeType, String label, String fullPath, long createdAt) {
+            this.id = id;
+            this.parent = parent;
+            this.nodeType = nodeType;
+            this.label = label;
+            this.fullPath = fullPath;
+            this.createdAt = createdAt;
+        }
+
+        public String id() {
+            return id;
+        }
+
+        public String parent() {
+            return parent;
+        }
+
+        public String nodeType() {
+            return nodeType;
+        }
+
+        public String label() {
+            return label;
+        }
+
+        public String fullPath() {
+            return fullPath;
+        }
+
+        public long createdAt() {
+            return createdAt;
+        }
+
+        public int hits() {
+            return hits;
+        }
+
+        void hit() {
+            hits++;
+        }
+    }
+
+    /** Where a Proxy capture goes instead of the active branch (armed element first, then Temp Path). */
+    record CaptureRoute(String path, String nodeType, StagedAction staged) {
+    }
+
+    private final List<StagedAction> stagedActions = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private volatile String armedStagedId;
+    private volatile boolean tempPathMode;
+    private final java.util.concurrent.atomic.AtomicInteger stagedSeq = new java.util.concurrent.atomic.AtomicInteger();
+
+    public boolean isTempPathMode() {
+        return tempPathMode;
+    }
+
+    public void setTempPathMode(boolean on) {
+        tempPathMode = on;
+        changes.status();
+        log(on ? "Temp Path: BẬT - API mới sẽ vào nhánh '" + TEMP_PATH_BRANCH + "' để bạn lựa bỏ vào path mong muốn."
+                : "Temp Path: TẮT - API mới vào nhánh đích như cũ.", null);
+    }
+
+    /** {@code button} + {@code A} -> {@code button "A"}; folder/page keep the plain name; '>' never splits levels. */
+    public static String formatElementLeaf(String nodeType, String rawLabel) {
+        String label = Text.nz(rawLabel).trim().replace(">", "-");
+        String type = Text.nz(nodeType).trim().toLowerCase(java.util.Locale.ROOT);
+        if (label.isEmpty()) {
+            return "";
+        }
+        if (label.matches("(?i)^(button|btn|link|tab|form|modal|popup|icon|menu|dropdown)\\s+\".*\"$")) {
+            return label;
+        }
+        if (type.isEmpty() || "folder".equals(type) || "page".equals(type)) {
+            return label;
+        }
+        String unq = label.startsWith("\"") && label.endsWith("\"") && label.length() >= 2
+                ? label.substring(1, label.length() - 1) : label;
+        return type + " \"" + unq.replace("\"", "'") + "\"";
+    }
+
+    public List<StagedAction> stagedActions() {
+        return new ArrayList<>(stagedActions);
+    }
+
+    public StagedAction stagedAction(String id) {
+        if (Text.blank(id)) {
+            return null;
+        }
+        for (StagedAction a : stagedActions) {
+            if (a.id().equals(id.trim())) {
+                return a;
+            }
+        }
+        return null;
+    }
+
+    public StagedAction armedStagedAction() {
+        return stagedAction(armedStagedId);
+    }
+
+    /** Writes down one or more upcoming UI elements under {@code parent}; optionally arms the first one. */
+    public List<StagedAction> addStagedActions(String parent, String nodeType, List<String> labels, boolean armFirst) {
+        String par = Text.blank(parent) ? "" : (parent.contains(">") ? Hierarchy.normalize(parent) : parent.trim());
+        String type = Text.blank(nodeType) ? "button" : nodeType.trim().toLowerCase(java.util.Locale.ROOT);
+        List<StagedAction> added = new ArrayList<>();
+        for (String raw : labels == null ? List.<String>of() : labels) {
+            String leaf = formatElementLeaf(type, raw);
+            if (leaf.isEmpty()) {
+                continue;
+            }
+            String full = par.isEmpty() ? leaf : Hierarchy.normalize(par + Hierarchy.SEP + leaf);
+            StagedAction a = new StagedAction("s" + stagedSeq.incrementAndGet(), par, type, leaf, full,
+                    System.currentTimeMillis());
+            stagedActions.add(a);
+            added.add(a);
+        }
+        if (armFirst && !added.isEmpty()) {
+            armedStagedId = added.get(0).id();
+        }
+        if (!added.isEmpty()) {
+            changes.status();
+            log("Ghi sẵn " + added.size() + " nút sắp bấm: " + added.get(0).fullPath() + (added.size() > 1 ? " ..." : "")
+                    + (armFirst ? " (đang chờ bấm)" : ""), null);
+        }
+        return added;
+    }
+
+    /** Arms one staged element (blank id = disarm). Returns false when the id is unknown. */
+    public boolean armStagedAction(String id) {
+        if (Text.blank(id)) {
+            armedStagedId = null;
+            changes.status();
+            return true;
+        }
+        StagedAction a = stagedAction(id);
+        if (a == null) {
+            return false;
+        }
+        armedStagedId = a.id();
+        changes.status();
+        log("Đang chờ bấm: " + a.fullPath() + " - API đầu tiên tới sẽ tạo nhánh này.", null);
+        return true;
+    }
+
+    public boolean removeStagedAction(String id) {
+        StagedAction a = stagedAction(id);
+        if (a == null) {
+            return false;
+        }
+        stagedActions.remove(a);
+        if (a.id().equals(armedStagedId)) {
+            armedStagedId = null;
+        }
+        changes.status();
+        return true;
+    }
+
+    /** Removes every staged element that already received APIs. */
+    public int clearHitStagedActions() {
+        int n = 0;
+        for (StagedAction a : stagedActions) {
+            if (a.hits() > 0) {
+                stagedActions.remove(a);
+                if (a.id().equals(armedStagedId)) {
+                    armedStagedId = null;
+                }
+                n++;
+            }
+        }
+        if (n > 0) {
+            changes.status();
+        }
+        return n;
+    }
+
+    /** Creates the staged element's branch right now (without waiting for an API). */
+    public Branch materializeStagedAction(String id) {
+        StagedAction a = stagedAction(id);
+        if (a == null) {
+            return null;
+        }
+        Branch b = findOrCreateBranch(a.fullPath(), false);
+        if (explicitNodeTypeId(b.name()) == null) {
+            setPathNodeType(b.name(), a.nodeType());
+        }
+        return b;
+    }
+
+    /** Armed element first, then Temp Path; null = the normal destination (unchanged behaviour). */
+    CaptureRoute captureRoute() {
+        StagedAction a = armedStagedAction();
+        if (a != null) {
+            return new CaptureRoute(a.fullPath(), a.nodeType(), a);
+        }
+        if (tempPathMode) {
+            return new CaptureRoute(TEMP_PATH_BRANCH, null, null);
+        }
+        return null;
+    }
+
+    /** Runs {@link #process} into the routed branch; the branch is removed again when nothing landed in it. */
+    ApiGroup processRouted(Message m, String source, boolean applyFilters, int dest, CaptureRoute route) {
+        if (route == null) {
+            return process(m, source, applyFilters, dest);
+        }
+        boolean existed = branchByName(route.path()) != null;
+        Branch b = findOrCreateBranch(route.path(), false);
+        ApiGroup g = process(m, source, applyFilters, b.id());
+        boolean landed = g != null && g.branchId() == b.id();
+        if (!landed) {
+            if (!existed) {
+                dropEmptyBranch(b.id());
+            }
+            return g;
+        }
+        if (route.nodeType() != null && explicitNodeTypeId(b.name()) == null) {
+            setPathNodeType(b.name(), route.nodeType());
+        }
+        if (route.staged() != null) {
+            route.staged().hit();
+            changes.status();
+            if (!existed) {
+                log("Nút ghi sẵn đã xuất hiện: " + b.name() + " (API #" + g.gid() + ")", g.gid());
+            }
+        }
+        return g;
+    }
+
+    private void dropEmptyBranch(int id) {
+        synchronized (this) {
+            if (branches.size() <= 1 || activeBranchId == id) {
+                return;
+            }
+            for (ApiGroup g : allGroups()) {
+                if (g.branchId() == id) {
+                    return;
+                }
+            }
+            branches.removeIf(x -> x.id() == id);
+            stateDirty = true;
+        }
+        changes.structure();
+    }
+
     // =================================================================== V_12.8 branch colours
     /** The colour the user picked for exactly this branch (palette key, #hex or "none"), or null. */
     public synchronized String explicitBranchColor(String path) {
@@ -2089,8 +2350,9 @@ public final class Engine {
             return;
         }
         int dest = activeBranch().id();
+        CaptureRoute route = captureRoute();
         Message mm = m;
-        captureExec.execute(() -> safely(() -> process(mm, "Proxy", true, dest)));
+        captureExec.execute(() -> safely(() -> processRouted(mm, "Proxy", true, dest, route)));
     }
 
     private static final String DEFAULT_HOLD_SPOOF_RESPONSE =
@@ -2339,10 +2601,11 @@ public final class Engine {
             return;
         }
         int dest = activeBranch().id();
+        CaptureRoute route = captureRoute();
         String source = !Text.blank(customSource) ? customSource
                 : (matchedRule != null ? ("Proxy-Rule[" + matchedRule.name() + "]") : "Proxy-Held");
         Message m = new Message(svc, request, null, url);
-        captureExec.execute(() -> safely(() -> process(m, source, false, dest)));
+        captureExec.execute(() -> safely(() -> processRouted(m, source, false, dest, route)));
     }
 
     /** Manual capture from the context menu. */

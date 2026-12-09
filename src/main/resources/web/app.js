@@ -13,7 +13,9 @@
     sel: new Set(), mf: '', bf: '', respRole: CRAWL, pretty: true,
     comp: { key: '', role: CRAWL, text: '', res: null, sending: false },
     heldDrafts: {}, remember: false, open: new Set(), draft: null, draftBase: '',
-    bugMeta: null, roleMeta: null, palApis: null, navKey: ''
+    bugMeta: null, roleMeta: null, palApis: null, navKey: '',
+    stageOpen: false, stageKey: '', stageParent: '', heldKey: '', lastChk: null,
+    tempForm: { target: '', nodeType: 'button', label: '', confirm: true }
   };
 
   // ------------------------------------------------------------------------------------------ DOM helpers
@@ -259,6 +261,7 @@
   const I = {
     home: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
     api: 'M8 6l-5 6 5 6M16 6l5 6-5 6',
+    layers: 'M12 3l9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5l9 4.5 9-4.5',
     branch: 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9c0 5-12 2-12 6',
     shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
     bug: 'M12 8v5M12 16h.01M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
@@ -271,26 +274,91 @@
     x: 'M6 6l12 12M18 6L6 18',
     search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4'
   };
+  const NODE_OPTS = [
+    ['button', 'button (Nút bấm)'],
+    ['link', 'link (Đường dẫn / Menu)'],
+    ['tab', 'tab (Thẻ Tab)'],
+    ['form', 'form (Biểu mẫu)'],
+    ['modal', 'modal (Popup / Hộp thoại)'],
+    ['icon', 'icon (Biểu tượng)'],
+    ['folder', 'folder (Thư mục / Màn hình)']
+  ];
+  const nodeBadge = (nt) => el('span', { class: 'ntype nt-' + low(nt || 'folder'), text: nt || 'folder' });
   const PAGES = [
     ['', [['tong-quan', 'Tổng quan', I.home, null]]],
-    ['Crawl', [['api', 'API', I.api, (s) => s.counts.apis], ['nhanh', 'Nhánh', I.branch, (s) => s.counts.branches]]],
+    ['Crawl', [['api', 'API', I.api, (s) => s.counts.apis],
+      ['temp-path', 'Temp Path', I.layers, (s) => s.tempPathCount || null, true],
+      ['nhanh', 'Nhánh', I.branch, (s) => s.counts.branches]]],
     ['Kiểm tra', [['phan-quyen', 'Phân quyền', I.shield, (s) => s.counts.risk + s.counts.bad || null],
       ['loi', 'Lỗi', I.bug, (s) => s.counts.bugs || null], ['vai-tro', 'Vai trò', I.user, (s) => s.counts.roles]]],
     ['Việc', [['cho-xu-ly', 'Chờ xử lý', I.inbox, (s) => s.counts.inbox || null, true]]],
     ['Dự án', [['excel', 'Excel', I.excel, null], ['server', 'Server', I.server, null]]],
     ['Hệ thống', [['nhat-ky', 'Nhật ký', I.log, null], ['cai-dat', 'Cài đặt', I.cog, null]]]
   ];
-  const DATA = { 'tong-quan': null, api: 'apis', nhanh: 'branches', 'phan-quyen': 'matrix', loi: 'bugs', 'vai-tro': 'roles',
+  const DATA = { 'tong-quan': null, api: 'apis', 'temp-path': 'apis', nhanh: 'branches', 'phan-quyen': 'matrix', loi: 'bugs', 'vai-tro': 'roles',
     'cho-xu-ly': 'inbox', excel: 'excel', server: 'server', 'nhat-ky': 'log', 'cai-dat': 'settings' };
   function pageInfo(id) {
     for (const [group, items] of PAGES) for (const it of items) if (it[0] === id) return { group, name: it[1] };
     return { group: '', name: 'Tổng quan' };
   }
-  const openApi = (id) => { location.hash = '#/api/' + id; };
+  const openApi = (id) => { location.hash = '#/' + (S.route === 'temp-path' ? 'temp-path' : 'api') + '/' + id; };
+  function openApiTab(id, tab) {
+    S.tab.dt = tab || 'tong';
+    openApi(id);
+  }
+
+  // ------------------------------------------------------------------------------------------ custom right-click menu
+  function closeCtx() {
+    const root = $('#ctxRoot');
+    if (!root || root.hidden) return false;
+    root.hidden = true;
+    root.replaceChildren();
+    return true;
+  }
+  let ctxRuleIdx = -1;
+  function setCtxPos(x, y) {
+    try {
+      const sh = document.styleSheets && document.styleSheets[0];
+      if (!sh) return;
+      if (ctxRuleIdx >= 0 && ctxRuleIdx < sh.cssRules.length) sh.deleteRule(ctxRuleIdx);
+      ctxRuleIdx = sh.insertRule('.ctx-menu{left:' + Math.round(x) + 'px;top:' + Math.round(y) + 'px}', sh.cssRules.length);
+    } catch (e) { /* stylesheet unavailable */ }
+  }
+  function openCtx(ev, title, items) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const root = $('#ctxRoot');
+    if (!root) return;
+    const rows = items.filter(Boolean);
+    if (!rows.length) return;
+    const menu = el('div', { class: 'ctx-menu', role: 'menu', 'aria-label': title || 'Menu thao tác nhanh' },
+      title ? el('div', { class: 'ctx-hd', text: title }) : null,
+      rows.map((it) => it === '-' ? el('div', { class: 'ctx-sep', role: 'separator' })
+        : el('button', { type: 'button', class: 'ctx-item' + (it.danger ? ' danger' : ''), role: 'menuitem',
+          onclick: () => { closeCtx(); it.run(); } },
+        el('span', { class: 'trunc', text: it.label }),
+        it.sub ? el('span', { class: 'ctx-sub', text: it.sub }) : null)));
+    menu.addEventListener('keydown', (e) => {
+      const btns = [...menu.querySelectorAll('.ctx-item')];
+      const cur = btns.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); btns[(cur + 1) % btns.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); btns[(cur - 1 + btns.length) % btns.length].focus(); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeCtx(); }
+    });
+    setCtxPos(8, 8);
+    root.replaceChildren(menu);
+    root.hidden = false;
+    root.onmousedown = (e) => { if (e.target === root) closeCtx(); };
+    root.oncontextmenu = (e) => { e.preventDefault(); if (e.target === root) closeCtx(); };
+    const r = menu.getBoundingClientRect();
+    const x = Math.max(8, Math.min(ev.clientX, window.innerWidth - r.width - 8));
+    const y = Math.max(8, Math.min(ev.clientY, window.innerHeight - r.height - 8));
+    setCtxPos(x, y);
+  }
 
   function drawNav() {
     const s = S.sum;
-    const key = S.route + '|' + (s ? JSON.stringify(s.counts) : '');
+    const key = S.route + '|' + (s ? JSON.stringify(s.counts) + '|' + s.tempPathCount : '');
     if (key === S.navKey) return;
     S.navKey = key;
     $('#nav').replaceChildren(...PAGES.map(([group, items]) => el('div', null,
@@ -304,6 +372,7 @@
   }
   function setSwitch(sel_, on, title) {
     const b = $(sel_);
+    if (!b) return;
     b.setAttribute('aria-checked', String(!!on));
     b.className = 'pill' + (on ? ' on' : '');
     b.title = title;
@@ -320,6 +389,175 @@
     bar.firstChild.textContent = 'Đang gửi Test quyền: ' + fmt(q.inFlight) + ' đang chạy · ' + fmt(q.queued) + ' đang chờ'
       + (q.waitSec ? ' · còn khoảng ' + q.waitSec + ' giây' : '');
   }
+
+  // ------------------------------------------------------------------------------------------ live intercept bar & modal
+  function openHeldModal(h) {
+    const cut = String(h.request || '').includes('[... cắt bớt sau');
+    const initText = S.heldDrafts[h.id] != null ? S.heldDrafts[h.id] : (h.request || '');
+    const ed = ta(initText, { class: 'code-ed', rows: '16', readonly: cut, 'aria-label': 'Sửa request đang dừng #' + h.id,
+      oninput: (e) => { S.heldDrafts[h.id] = e.target.value; } });
+    let close = null;
+    const finish = async (what) => {
+      S.heldDrafts[h.id] = ed.value;
+      close();
+      await heldDo(h, what);
+    };
+    close = openModal({
+      title: 'Request đang dừng tại Proxy #' + h.id + ' · ' + h.method + ' ' + h.path,
+      lg: true,
+      body: [
+        el('div', { class: 'btns' }, method(h.method), el('span', { class: 'mono', text: h.host + h.path }),
+          h.branch ? tag('Nhánh: ' + h.branch, 'in') : null, h.timedOut ? tag('Hết giờ chờ trình duyệt', 'wa') : null),
+        h.reason ? el('p', { class: 'fhint', text: 'Lý do dừng: ' + h.reason }) : null,
+        field(cut ? 'Raw HTTP Request (quá dài, chỉ xem)' : 'Raw HTTP Request (sửa trực tiếp header / cookie / body trước khi cho qua)', ed),
+        el('div', { class: 'btns' },
+          btn('Định dạng JSON body', () => { const p = prettyHttp(ed.value, '\r\n\r\n'); if (p) { ed.value = p; S.heldDrafts[h.id] = p; } else toast('Body không phải JSON', true); }, 'xs'),
+          btn('Khôi phục nguyên gốc', () => { ed.value = h.request || ''; delete S.heldDrafts[h.id]; }, 'xs'),
+          btn('Chép Raw Request', () => copy(ed.value), 'xs'),
+          h.host ? btn('Luôn trả 200 giả cho endpoint này', () => act('gate-quick-rule', { host: h.host, path: h.path, method: h.method, effect: 'FAKE_200' }), 'xs') : null)
+      ],
+      foot: [
+        el('button', { type: 'button', class: 'btn danger', onclick: () => finish('cancel') }, 'Hủy (Drop)'),
+        el('button', { type: 'button', class: 'btn', onclick: () => finish('later') }, 'Để sau (trả 200 giả)'),
+        el('button', { type: 'button', class: 'btn sub', onclick: () => finish('pass-quiet') }, 'Cho qua (ẩn Logger++)'),
+        el('button', { type: 'button', class: 'btn pri', onclick: () => finish('pass') }, 'Cho qua (gửi tới Server)')
+      ]
+    });
+  }
+
+  function drawHeldBar(s) {
+    const bar = $('#heldBar');
+    if (!bar) return;
+    const heldCnt = n0(s.held);
+    if (!heldCnt || S.route === 'cho-xu-ly') { bar.hidden = true; S.heldKey = ''; return; }
+    const top = s.topHeld || [];
+    const key = heldCnt + '|' + JSON.stringify(top.map((h) => [h.id, h.timedOut])) + '|' + [...S.busy].filter((k) => k.startsWith('held')).join(',');
+    if (key === S.heldKey && !bar.hidden) return;
+    S.heldKey = key;
+    bar.hidden = false;
+    bar.replaceChildren(
+      el('div', { class: 'heldbar-hd' },
+        el('span', null, el('b', { text: 'Đang dừng ' + fmt(heldCnt) + ' request tại Proxy' }), ' — trình duyệt đang chờ bạn thao tác trực tiếp trên từng request:'),
+        el('div', { class: 'btns' },
+          heldCnt > 1 ? btn('Cho qua tất cả', () => heldAll('pass', 'Cho qua tất cả'), 'xs sub', 'heldall') : null,
+          heldCnt > 1 ? btn('Hủy tất cả', () => heldAll('cancel', 'Hủy tất cả'), 'xs danger', 'heldall') : null,
+          el('a', { class: 'btn xs', href: '#/cho-xu-ly' }, 'Mở Chờ xử lý (' + fmt(heldCnt) + ')'))),
+      ...top.map((h) => {
+        const busy = S.busy.has('held:' + h.id);
+        return el('div', { class: 'held-mini' },
+          el('span', { class: 'mono mut num', text: '#' + h.id }),
+          method(h.method),
+          el('span', { class: 'mono mut', text: h.host }),
+          path(h.path),
+          h.branch ? el('span', { class: 'fhint trunc', text: '→ ' + h.branch }) : null,
+          el('span', { class: 'grow' }),
+          btn('Sửa & thao tác...', () => openHeldModal(h), 'xs sub', null, { disabled: busy }),
+          btn('Cho qua', () => heldDo(h, 'pass'), 'xs pri', null, { disabled: busy }),
+          btn('200 giả', () => heldDo(h, 'later'), 'xs', null, { disabled: busy, title: 'Giữ API trên cây, trả HTTP 200 giả cho trình duyệt (không chạm Server)' }),
+          btn('Hủy', () => heldDo(h, 'cancel'), 'xs danger', null, { disabled: busy }));
+      }));
+  }
+
+  // ------------------------------------------------------------------------------------------ pre-written UI elements (button "A")
+  function openStageModal(defaultParent) {
+    const s = S.sum || {};
+    const par = inp(defaultParent != null ? defaultParent : (S.stageParent || s.branch || 'Toppage'),
+      { list: 'dlStagePar', placeholder: 'Nhánh cha (để trống = nhánh gốc)' });
+    const nt = sel(NODE_OPTS, 'button');
+    const labels = ta('', { rows: '4', placeholder: 'Ví dụ:\nA\nB\nLưu đơn hàng\n(Mỗi dòng hoặc dấu phẩy là 1 nút. Ví dụ gõ A -> button "A")' });
+    const arm = chk('Chờ bấm ngay nút đầu tiên (chưa hiện trên cây; khi bấm nút có API tới mới tự tạo nhánh)', true);
+    const now = chk('Tạo sẵn nhánh trên cây ngay lập tức (không cần đợi API)', false);
+    modalForm({
+      title: 'Ghi sẵn nút / phần tử sắp bấm',
+      okLabel: 'Ghi sẵn',
+      body: [
+        el('p', { class: 'note', text: 'Ghi trước các nút bạn sắp bấm trên giao diện web (vd: button "A"). Nút nằm ở thanh chờ và KHÔNG làm rác cây nhánh — chỉ khi bạn bấm nút đó trên web và có API đi vào thì nhánh mới xuất hiện cùng API!' }),
+        el('div', { class: 'fgrid' }, field('Thuộc nhánh cha', par, 'Chọn nhánh cha hiện tại hoặc gõ tên nhánh'), field('Loại phần tử', nt)),
+        branchDatalist('dlStagePar'),
+        field('Tên nút / phần tử (nhập 1 hoặc nhiều nút)', labels, 'Tự format chuẩn: chọn button + gõ A → button "A".'),
+        el('div', { class: 'field' }, arm.box, now.box)
+      ],
+      onOk: async (setErr) => {
+        if (!labels.value.trim()) { setErr('Nhập ít nhất 1 tên nút (vd: A)'); return false; }
+        S.stageParent = par.value.trim();
+        S.stageOpen = true;
+        return submit('stage-add', { parent: par.value.trim(), nodeType: nt.value, label: labels.value, arm: arm.input.checked, createNow: now.input.checked }, setErr);
+      }
+    });
+  }
+
+  function ensureStageDom(bar) {
+    if (bar.firstChild) return;
+    const typeSel = sel(NODE_OPTS, 'button', { class: 'sel sm', id: 'stageTypeSel', 'aria-label': 'Loại phần tử ghi sẵn' });
+    const nameIn = inp('', { class: 'inp sm stage-in', id: 'stageNameIn', placeholder: 'Ghi trước tên nút (vd: A hoặc A, B, Lưu)...' });
+    const quickAdd = async (armNow) => {
+      const v = nameIn.value.trim();
+      if (!v) { nameIn.focus(); toast('Nhập tên nút sắp bấm trước (vd: A)', true); return; }
+      const par = S.stageParent || (S.sum && S.sum.branch) || 'Toppage';
+      const r = await act('stage-add', { parent: par, nodeType: typeSel.value, label: v, arm: armNow }, 'stadd');
+      if (r && r.ok !== false) nameIn.value = '';
+    };
+    onEnter(nameIn, () => quickAdd(true));
+    bar.append(
+      el('div', { class: 'stage-top' },
+        el('span', { class: 'stage-title' }, 'Nút sắp bấm dưới ', el('b', { id: 'stageParLabel' }), ':'),
+        typeSel,
+        nameIn,
+        el('button', { type: 'button', class: 'btn xs pri', onclick: () => quickAdd(true) }, '+ Ghi & Chờ bấm'),
+        el('button', { type: 'button', class: 'btn xs', onclick: () => quickAdd(false) }, '+ Ghi hàng chờ'),
+        el('button', { type: 'button', class: 'btn xs', onclick: () => openStageModal() }, 'Nhiều nút / Đổi cha...'),
+        el('button', { type: 'button', class: 'btn xs', id: 'stageClearHitBtn', hidden: true, onclick: () => act('stage-delete', { clearHit: true }, 'stclr') }, 'Dọn nút đã hiện'),
+        el('button', { type: 'button', class: 'btn xs', onclick: () => { S.stageOpen = false; drawChrome(); } }, 'Ẩn thanh')),
+      el('div', { class: 'stage-chips', id: 'stageChips' }));
+  }
+
+  function drawStageBar(s) {
+    const bar = $('#stageBar');
+    if (!bar) return;
+    const list = s.staged || [];
+    const show = S.stageOpen || list.length > 0;
+    if (!show) { bar.hidden = true; S.stageKey = ''; return; }
+    bar.hidden = false;
+    ensureStageDom(bar);
+    const par = S.stageParent || s.branch || 'Toppage';
+    $('#stageParLabel').textContent = par;
+    const clrBtn = $('#stageClearHitBtn');
+    if (clrBtn) clrBtn.hidden = !list.some((x) => x.hits > 0);
+    const key = JSON.stringify(list) + '|' + par;
+    if (key === S.stageKey) return;
+    S.stageKey = key;
+    const chips = $('#stageChips');
+    if (!list.length) {
+      chips.replaceChildren(el('span', { class: 'fhint', text: 'Chưa có nút nào trong hàng chờ. Gõ "A" rồi bấm "+ Ghi & Chờ bấm": khi bạn bấm nút A trên web và có API gọi đi, nhánh button "A" mới tự xuất hiện!' }));
+      return;
+    }
+    chips.replaceChildren(...list.map((st) => {
+      const stateTxt = st.armed ? 'Đang chờ bấm...' : (st.hits > 0 ? 'Đã hiện (' + fmt(st.hits) + ' API)' : 'Bấm để chờ');
+      return el('button', {
+        type: 'button',
+        class: 'stage-chip' + (st.armed ? ' armed' : (st.hits > 0 ? ' hit' : '')),
+        title: st.fullPath + ' — Bấm để ' + (st.armed ? 'tắt chờ bấm' : 'chờ bấm nút này') + ' · Chuột phải để thêm tuỳ chọn',
+        onclick: () => act('stage-arm', { id: st.armed ? '' : st.id }, 'starm:' + st.id),
+        oncontextmenu: (ev) => stageCtx(ev, st)
+      },
+      nodeBadge(st.nodeType),
+      el('span', { class: 'trunc', text: st.label }),
+      el('span', { class: 'fhint num', text: '· ' + stateTxt }),
+      st.hits > 0 ? el('span', { class: 'badge t-ok', title: 'Xem các API đã bắt vào ' + st.fullPath,
+        onclick: (e) => { e.stopPropagation(); S.bf = st.fullPath; S.tab.api = 'all'; location.hash = '#/api'; }, text: 'Xem' }) : null,
+      el('span', { class: 'stage-x', title: 'Xóa khỏi hàng chờ',
+        onclick: (e) => { e.stopPropagation(); act('stage-delete', { id: st.id }, 'stdel:' + st.id); }, text: '×' }));
+    }));
+  }
+
+  function captureDestLabel(s) {
+    if (!s) return '';
+    const armed = (s.staged || []).find((x) => x.armed);
+    if (armed) return armed.fullPath + ' (đang chờ bấm)';
+    if (s.tempPathMode) return (s.tempPathName || 'Temp Path') + ' (chế độ Temp Path)';
+    return s.branch || '';
+  }
+
   function drawChrome() {
     const s = S.sum;
     const info = pageInfo(S.route);
@@ -339,17 +577,30 @@
     if (!s) return;
     $('#brandVer').textContent = s.version;
     $('#brandSub').textContent = 'Workspace: ' + (s.workspace || '-');
-    setSwitch('#capBtn', s.capture, s.capture ? 'Đang ghi API mới vào nhánh: ' + s.branch : 'Ghi API đang tắt: API mới không được ghi');
+    const dest = captureDestLabel(s);
+    setSwitch('#capBtn', s.capture, s.capture ? 'Đang ghi API mới vào: ' + dest : 'Ghi API đang tắt: API mới không được ghi');
     setSwitch('#autoBtn', s.autoSend, s.autoSend ? 'Tự gửi Test quyền ngay khi ghi API' : 'Tự gửi đang tắt: chỉ ghi API');
+    setSwitch('#tempBtn', s.tempPathMode, s.tempPathMode
+      ? 'Đang bật Temp Path: mọi API mới chảy vào Temp Path để bạn lựa bỏ vào Path mong muốn (Chuột phải mở trang Temp Path)'
+      : 'Bật để hứng API mới vào vùng trống Temp Path (không ảnh hưởng nhánh hiện tại)');
+    const tc = $('#tempCnt');
+    if (tc) { tc.hidden = !s.tempPathCount; tc.textContent = fmt(s.tempPathCount); }
+    const staged = s.staged || [];
+    const armed = staged.find((x) => x.armed);
+    $('#stageDot').className = 'dot-sm ' + (armed ? 'on' : (staged.length ? 'warn' : ''));
+    $('#stageBtn').className = 'pill' + (armed || S.stageOpen ? ' on' : '');
+    $('#stageBtnText').textContent = armed ? ('Chờ: ' + armed.label) : (staged.length ? ('Nút chờ (' + fmt(staged.length) + ')') : '+ Ghi sẵn nút');
     const g = s.gate || {};
     $('#gateDot').className = 'dot-sm ' + (g.on ? 'warn' : '');
     $('#gateBtn').className = 'pill' + (g.on ? ' on' : '');
-    $('#gateBtn').title = g.sentence || 'Cổng chặn Proxy';
+    $('#gateBtn').title = (g.sentence || 'Cổng chặn Proxy') + ' (Chuột phải để bật/tắt nhanh)';
     $('#heldText').textContent = fmt(s.held);
     $('#heldPill').className = 'pill num' + (s.held ? ' alert' : '');
     $('#branchText').textContent = s.branch;
-    $('#branchBtn').title = 'Đang ghi vào nhánh: ' + s.branch + '. Bấm để đổi hoặc tạo nhánh.';
+    $('#branchBtn').title = 'Nhánh hiện tại: ' + s.branch + ' (Đích thực tế: ' + dest + '). Bấm để đổi nhánh, chuột phải để thêm nút.';
     $('#accText').textContent = s.account;
+    drawHeldBar(s);
+    drawStageBar(s);
     drawQueue(s);
   }
 
@@ -361,15 +612,19 @@
   function branchDatalist(id) {
     return el('datalist', { id }, ((S.sum && S.sum.branchesList) || []).map((b) => el('option', { value: b })));
   }
-  function openCreateBranch() {
-    const name = inp('', { placeholder: 'Ví dụ: Đơn hàng > Chi tiết', list: 'dlNewBranch' });
+  function openCreateBranch(prefill) {
+    const name = inp(typeof prefill === 'string' ? prefill : '', { placeholder: 'Ví dụ: Đơn hàng > Chi tiết', list: 'dlNewBranch' });
+    const nt = sel([['folder', 'folder (Thư mục / Màn hình)']].concat(NODE_OPTS.filter((x) => x[0] !== 'folder')), 'folder');
     const pick = chk('Ghi API vào nhánh này ngay sau khi tạo', true);
     modalForm({ title: 'Tạo nhánh mới', okLabel: 'Tạo nhánh', enter: [name],
       body: [field('Tên nhánh', name, 'Dùng " > " để tạo nhánh con. Chọn tên đã có để nối tiếp nhánh cha.'), branchDatalist('dlNewBranch'),
-        el('div', { class: 'field' }, pick.box)],
-      onOk: (setErr) => {
-        if (!name.value.trim()) { setErr('Nhập tên nhánh'); return false; }
-        return submit('branch-create', { name: name.value.trim(), select: pick.input.checked }, setErr);
+        field('Loại Node', nt), el('div', { class: 'field' }, pick.box)],
+      onOk: async (setErr) => {
+        const clean = name.value.trim();
+        if (!clean) { setErr('Nhập tên nhánh'); return false; }
+        const ok = await submit('branch-create', { name: clean, select: pick.input.checked }, setErr);
+        if (ok && nt.value !== 'folder') await post('branch-node-type', { path: clean, nodeType: nt.value });
+        return ok;
       } });
   }
   function openBranchPicker() {
@@ -403,13 +658,15 @@
   }
   function openGate() {
     const g = (S.sum && S.sum.gate) || {};
-    const on = chk('Bật Cổng chặn', g.on);
+    const on = chk('Bật Cổng chặn / Dừng request tại Proxy', g.on);
     const scope = sel([['ALL_HOSTS', 'Mọi host'], ['HOST', 'Chỉ 1 host'], ['HOST_PATH', '1 host + path'], ['BRANCH', 'Chỉ khi đang crawl ở 1 nhánh']], g.scope || 'ALL_HOSTS');
     const host = inp(g.host, { placeholder: 'api.example.vn' });
     const pth = inp(g.path, { placeholder: '/api/orders/*' });
     const br = sel(branchOptions(false), g.branch || (S.sum && S.sum.branch) || '');
     const ms = METHODS.concat(['HEAD', 'OPTIONS']).map((m) => [m, chk(m, (g.methods || []).includes(m))]);
-    const eff = sel([['ASK', 'Hỏi tôi trước (giữ ở Chờ xử lý)'], ['FAKE_200', 'Giữ lại, trả 200 giả cho trình duyệt'], ['DROP', 'Chặn hẳn (cắt kết nối)']], g.effect || 'ASK');
+    const eff = sel([['ASK', 'Dừng lại & hỏi tôi trên Web (sửa / cho qua / 200 giả / hủy)'],
+      ['FAKE_200', 'Giữ lại trên cây, trả 200 giả cho trình duyệt (không chạm Server)'],
+      ['DROP', 'Chặn hẳn (cắt kết nối)']], g.effect || 'ASK');
     const fHost = field('Host', host, 'Ví dụ api.example.vn');
     const fPath = field('Path', pth, 'Dùng * cho mọi path con');
     const fBr = field('Nhánh', br);
@@ -419,27 +676,221 @@
       fPath.hidden = v !== 'HOST_PATH';
       fBr.hidden = v !== 'BRANCH';
     };
+    const preset = (methodsList, effectVal) => {
+      on.input.checked = true;
+      scope.value = 'ALL_HOSTS';
+      eff.value = effectVal;
+      for (const [m, c] of ms) c.input.checked = methodsList.includes(m);
+      sync();
+    };
     scope.addEventListener('change', sync);
     sync();
-    modalForm({ title: 'Cổng chặn Proxy', okLabel: 'Lưu cổng chặn', enter: [host, pth],
-      body: [el('p', { class: 'note', text: g.sentence || '' }), el('div', { class: 'field' }, on.box),
+    modalForm({ title: 'Cổng chặn & Dừng request trên Web', okLabel: 'Lưu cổng chặn', enter: [host, pth],
+      body: [
+        el('p', { class: 'note', text: g.sentence || 'Khi bật chế độ "Dừng lại & hỏi", mỗi request khớp điều kiện sẽ dừng ngay trên thanh vàng phía trên WCrawl Web để bạn sửa Raw Request, Cho qua, Trả 200 giả hoặc Hủy.' }),
+        el('div', { class: 'btns' },
+          btn('Mẫu: Dừng hỏi POST/PUT/PATCH/DELETE', () => preset(['POST', 'PUT', 'PATCH', 'DELETE'], 'ASK'), 'xs sub'),
+          btn('Mẫu: Dừng hỏi MỌI request (kể cả GET)', () => preset(METHODS, 'ASK'), 'xs'),
+          btn('Mẫu: Trả 200 giả cho POST/PUT/DELETE', () => preset(['POST', 'PUT', 'PATCH', 'DELETE'], 'FAKE_200'), 'xs')),
+        el('div', { class: 'field' }, on.box),
         el('div', { class: 'fgrid' }, field('Chặn request nào?', scope), fHost, fPath, fBr),
-        el('div', { class: 'field' }, el('span', { class: 'flabel', text: 'Method nào?' }), el('div', { class: 'btns' }, ms.map(([, c]) => c.box))),
+        el('div', { class: 'field' }, el('span', { class: 'flabel', text: 'Method nào? (bỏ trống = mọi method)' }), el('div', { class: 'btns' }, ms.map(([, c]) => c.box))),
         field('Làm gì với request bị chặn?', eff)],
       onOk: (setErr) => submit('gate-save', { on: on.input.checked, scope: scope.value, host: host.value.trim(), path: pth.value.trim(), branch: br.value,
         methods: ms.filter(([, c]) => c.input.checked).map(([m]) => m), effect: eff.value }, setErr) });
   }
-  function openMove(ids) {
-    const target = inp((S.sum && S.sum.branch) || '', { list: 'dlMove', placeholder: 'Tên nhánh đích' });
-    modalForm({ title: 'Chuyển ' + ids.length + ' API sang nhánh khác', okLabel: 'Chuyển nhánh', enter: [target],
-      body: [field('Nhánh đích', target, 'Chọn nhánh có sẵn hoặc gõ tên mới (tự tạo nhánh).'), branchDatalist('dlMove')],
+
+  function formatLeafPreview(nt, lbl) {
+    const clean = String(lbl || '').trim().replace(/>/g, '-');
+    if (!clean) return '';
+    if (/^(button|btn|link|tab|form|modal|popup|icon|menu|dropdown)\s+".*"$/i.test(clean)) return clean;
+    if (!nt || nt === 'folder' || nt === 'page') return clean;
+    return nt + ' "' + clean.replace(/^"|"$/g, '').replace(/"/g, "'") + '"';
+  }
+
+  function openAssignModal(ids) {
+    const s = S.sum || {};
+    const tempName = s.tempPathName || 'Temp Path';
+    const branches = (s.branchesList || []).filter((b) => b !== tempName);
+    const initTarget = (s.branch && s.branch !== tempName) ? s.branch : (branches[0] || 'Toppage');
+    const target = inp(initTarget, { list: 'dlMove', placeholder: 'Nhánh đích hoặc nhánh cha (vd: Đơn hàng)' });
+    const nt = sel([['', 'Giữ nguyên nhánh đích (không nối nút con)']].concat(NODE_OPTS), '');
+    const lbl = inp('', { placeholder: 'Tên nút / nhánh con mới (vd: A → button "A")' });
+    const cfm = chk('Xác nhận vị trí cho các API này luôn', true);
+    const fLbl = field('Tên nút / nhánh con', lbl, 'Ví dụ chọn button + gõ A → sẽ nối thành "... > button \\"A\\""');
+    const prev = el('div', { class: 'fhint mono' });
+    const sync = () => {
+      fLbl.hidden = !nt.value;
+      const base = target.value.trim();
+      const leaf = nt.value ? formatLeafPreview(nt.value, lbl.value) : '';
+      const dest = leaf ? (base ? base + ' > ' + leaf : leaf) : base;
+      prev.textContent = dest ? ('Đích thực tế: ' + dest) : '';
+    };
+    nt.addEventListener('change', sync);
+    target.addEventListener('input', sync);
+    lbl.addEventListener('input', sync);
+    sync();
+    modalForm({
+      title: 'Bỏ ' + fmt(ids.length) + ' API vào Path / Button',
+      okLabel: 'Bỏ vào Path',
+      enter: [target, lbl],
+      body: [
+        branches.length ? el('div', { class: 'quick-paths' },
+          el('span', { class: 'fhint', text: 'Chọn nhanh:' }),
+          branches.slice(0, 12).map((b) => btn(b, () => { target.value = b; sync(); }, 'xs'))) : null,
+        field('Nhánh đích (hoặc nhánh cha)', target, 'Chọn nhánh có sẵn hoặc gõ đường dẫn mới (dùng " > " để phân cấp).'),
+        branchDatalist('dlMove'),
+        el('div', { class: 'fgrid' }, field('Gắn thêm nút / nhánh con? (tuỳ chọn)', nt), fLbl),
+        prev,
+        el('div', { class: 'field' }, cfm.box)
+      ],
       onOk: async (setErr) => {
-        if (!target.value.trim()) { setErr('Chọn nhánh đích'); return false; }
-        const ok = await submit('api-act', { op: 'move', ids, branch: target.value.trim() }, setErr);
+        if (!target.value.trim() && !lbl.value.trim()) { setErr('Chọn nhánh đích hoặc nhập tên nút'); return false; }
+        if (nt.value && !lbl.value.trim()) { setErr('Nhập tên nút / nhánh con (hoặc chọn "Giữ nguyên nhánh đích")'); return false; }
+        const ok = await submit('temp-assign', {
+          ids,
+          target: target.value.trim(),
+          nodeType: nt.value,
+          label: nt.value ? lbl.value.trim() : '',
+          confirm: cfm.input.checked
+        }, setErr);
         if (ok) S.sel.clear();
         return ok;
-      } });
+      }
+    });
   }
+  const openMove = (ids) => openAssignModal(ids);
+
+  function openReplayRoleModal(ids) {
+    const roles = ((S.sum && S.sum.rolesList) || []).concat([CRAWL]);
+    if (!roles.length) { toast('Chưa có vai trò nào', true); return; }
+    let close = null;
+    close = openModal({
+      title: 'Chọn vai trò gửi Test (' + fmt(ids.length) + ' API)',
+      body: [el('div', { class: 'list pal-list' }, roles.map((r) => el('button', {
+        type: 'button', class: 'pal-item',
+        onclick: () => { close(); apiOp('replay', ids, { roles: [r] }); }
+      }, el('span', { class: 'trunc', text: r }), r === CRAWL ? el('span', { class: 'sub', text: 'Bản gốc lúc crawl' }) : null)))]
+    });
+  }
+
+  function shQuote(s) { return "'" + String(s || '').replace(/'/g, "'\\''") + "'"; }
+  async function copyApiCurl(id) {
+    try {
+      const d = (S.detail && S.detail.id === id) ? S.detail : JSON.parse(await get('api', { id }));
+      const [headPart, bodyPart] = splitHttp(d.request || '');
+      const lines = headPart.split(/\r?\n/);
+      const rl = (lines[0] || '').split(/\s+/);
+      const m = rl[0] || d.method || 'GET';
+      const url = d.url || ((d.secure ? 'https' : 'http') + '://' + d.host + d.path);
+      const parts = ['curl -i -s -k -X ' + m + ' ' + shQuote(url)];
+      for (let i = 1; i < lines.length; i++) {
+        const l = lines[i];
+        const c = l.indexOf(':');
+        if (c <= 0) continue;
+        const hn = l.slice(0, c).trim();
+        if (/^(host|content-length|connection)$/i.test(hn)) continue;
+        parts.push('  -H ' + shQuote(hn + ': ' + l.slice(c + 1).trim()));
+      }
+      if (bodyPart) parts.push('  --data-raw ' + shQuote(bodyPart));
+      copy(parts.join(' \\\n'));
+    } catch (e) { toast(e.message, true); }
+  }
+
+  function openNodeTypeModal(b) {
+    const all = ((S.sum && S.sum.nodeTypes) || []).map((x) => [x.id, x.id + ' — ' + x.label]);
+    const opts = all.length ? all : NODE_OPTS;
+    const nt = sel(opts, b.nodeType || 'folder');
+    modalForm({
+      title: 'Đổi loại Node: ' + b.name,
+      okLabel: 'Lưu loại Node',
+      body: [field('Loại Node hiển thị trên cây & bảng', nt)],
+      onOk: (setErr) => submit('branch-node-type', { path: b.name, nodeType: nt.value }, setErr)
+    });
+  }
+
+  async function replayBranch(prefix) {
+    try {
+      const rows = S.data.api || JSON.parse(await get('apis'));
+      const ids = rows.filter((r) => !r.hidden && inBranch(r.branch, prefix)).map((r) => r.id);
+      if (!ids.length) { toast('Nhánh này chưa có API nào để Test quyền', true); return; }
+      await apiOp('replay', ids);
+    } catch (e) { toast(e.message, true); }
+  }
+
+  function apiCtx(ev, r) {
+    const multi = S.sel.has(r.id) && S.sel.size > 1;
+    const ids = multi ? [...S.sel] : [r.id];
+    const tempName = (S.sum && S.sum.tempPathName) || 'Temp Path';
+    const title = multi ? ('Đang chọn ' + fmt(ids.length) + ' API') : ('#' + r.id + ' · ' + r.method + ' ' + r.path);
+    openCtx(ev, title, [
+      !multi ? { label: 'Mở chi tiết API', sub: 'Enter', run: () => openApi(r.id) } : null,
+      !multi ? { label: 'Sửa Request & gửi thử ngay', run: () => openApiTab(r.id, 'sua') } : null,
+      { label: 'Test quyền ngay (mọi vai trò bật)', sub: fmt(ids.length) + ' API', run: () => apiOp('replay', ids) },
+      { label: 'Test riêng 1 vai trò...', run: () => openReplayRoleModal(ids) },
+      { label: 'Bật / tắt vai trò riêng cho API này...', run: () => openRoleScopeModal('API', ids) },
+      '-',
+      { label: 'Lựa bỏ vào Path / Button...', run: () => openAssignModal(ids) },
+      r.branch !== tempName ? { label: 'Đưa về Temp Path', run: () => act('temp-assign', { ids, target: tempName, confirm: false }, 'tomv') } : null,
+      (r.isNew || multi) ? { label: 'Xác nhận vị trí', run: () => apiOp('confirm', ids) } : null,
+      r.dup ? { label: 'Giữ bản trùng', run: () => apiOp('keep-dup', ids) } : null,
+      '-',
+      r.host ? { label: 'Dừng & hỏi khi gặp endpoint này', sub: 'Proxy', run: () => act('gate-quick-rule', { host: r.host, path: r.path, method: r.method, effect: 'ASK' }) } : null,
+      r.host ? { label: 'Giữ + trả 200 giả cho endpoint này', sub: '200 giả', run: () => act('gate-quick-rule', { host: r.host, path: r.path, method: r.method, effect: 'FAKE_200' }) } : null,
+      r.host ? { label: 'Chặn hẳn (Drop) endpoint này', run: () => act('gate-quick-rule', { host: r.host, path: r.path, method: r.method, effect: 'DROP' }) } : null,
+      '-',
+      !multi ? { label: 'Ghi lỗi (IDOR / Phân quyền)...', run: () => openBug(r.id, null) } : null,
+      { label: 'Đẩy sang Burp Repeater', run: () => apiOp('repeater', ids) },
+      !multi ? { label: 'Chép cURL đầy đủ (kèm token / cookie)', run: () => copyApiCurl(r.id) } : null,
+      !multi ? { label: 'Chép Method + Path', run: () => copy(r.method + ' ' + r.path) } : null,
+      '-',
+      r.hidden ? { label: 'Hiện lại API', run: () => apiOp('show', ids) } : { label: 'Ẩn API', run: () => apiOp('hide', ids) },
+      { label: 'Xóa API...', danger: true, run: () => apiDelete(ids) }
+    ]);
+  }
+
+  function branchCtx(ev, b) {
+    const picked = [...S.sel];
+    openCtx(ev, 'Nhánh: ' + b.name, [
+      !b.active ? { label: 'Ghi API mới vào nhánh này', run: () => act('branch-select', { name: b.name }) } : null,
+      { label: 'Ghi sẵn nút sắp bấm dưới nhánh này (vd: button "A")...', run: () => openStageModal(b.name) },
+      { label: 'Tạo nhánh con dưới nhánh này...', run: () => openCreateBranch(b.name + ' > ') },
+      { label: 'Đổi loại Node (button / link / form / tab...)...', sub: b.nodeType || 'folder', run: () => openNodeTypeModal(b) },
+      picked.length ? { label: 'Bỏ ' + fmt(picked.length) + ' API đang chọn vào nhánh này', run: () => act('temp-assign', { ids: picked, target: b.name, confirm: true }) } : null,
+      '-',
+      { label: 'Xem danh sách API trong nhánh', sub: fmt(b.totalApis), run: () => { S.bf = b.name; S.tab.api = 'all'; location.hash = '#/api'; } },
+      { label: 'Test quyền mọi API trong nhánh', run: () => replayBranch(b.name) },
+      { label: 'Bật / tắt vai trò cho nhánh này...', run: () => openRoleScopeModal('BRANCH', [b.name]) },
+      '-',
+      { label: 'Đổi tên / Gộp nhánh...', run: () => openRename(b) },
+      !(b.depth === 0 && b.name === 'Toppage') ? { label: 'Xóa nhánh...', danger: true, run: () => deleteBranch(b) } : null
+    ]);
+  }
+
+  function stageCtx(ev, st) {
+    openCtx(ev, 'Nút ghi sẵn: ' + st.fullPath, [
+      { label: st.armed ? 'Tắt chờ bấm nút này' : 'Chờ bấm nút này (API kế tiếp sẽ tạo nhánh)', run: () => act('stage-arm', { id: st.armed ? '' : st.id }) },
+      !st.onTree ? { label: 'Tạo luôn trên cây (không đợi API)', run: () => act('stage-materialize', { id: st.id }) } : null,
+      st.onTree || st.hits > 0 ? { label: 'Xem API trong nhánh này', sub: fmt(st.hits), run: () => { S.bf = st.fullPath; S.tab.api = 'all'; location.hash = '#/api'; } } : null,
+      { label: 'Thêm nút khác cùng nhánh cha...', run: () => openStageModal(st.parent) },
+      '-',
+      { label: 'Xóa khỏi hàng chờ', danger: true, run: () => act('stage-delete', { id: st.id }) },
+      { label: 'Dọn tất cả nút đã xuất hiện', run: () => act('stage-delete', { clearHit: true }) }
+    ]);
+  }
+
+  function gateCtx(ev) {
+    const g = (S.sum && S.sum.gate) || {};
+    openCtx(ev, 'Cổng chặn & Dừng request nhanh', [
+      { label: 'Dừng & hỏi mọi POST / PUT / PATCH / DELETE', sub: 'Sửa trực tiếp', run: () => act('gate-save', { on: true, scope: 'ALL_HOSTS', host: '', path: '', branch: '', methods: ['POST', 'PUT', 'PATCH', 'DELETE'], effect: 'ASK' }) },
+      { label: 'Dừng & hỏi MỌI request (kể cả GET)', run: () => act('gate-save', { on: true, scope: 'ALL_HOSTS', host: '', path: '', branch: '', methods: [], effect: 'ASK' }) },
+      { label: 'Để sau (trả 200 giả) (POST/PUT/DELETE)', sub: 'Không chạm Server', run: () => act('gate-save', { on: true, scope: 'ALL_HOSTS', host: '', path: '', branch: '', methods: ['POST', 'PUT', 'PATCH', 'DELETE'], effect: 'FAKE_200' }) },
+      g.on ? { label: 'Tắt Cổng chặn Proxy', danger: true, run: () => act('gate-toggle', { on: false }) } : null,
+      '-',
+      { label: 'Cấu hình Cổng chặn chi tiết...', run: openGate }
+    ]);
+  }
+
   async function apiOp(op, ids, extra) {
     const r = await act('api-act', Object.assign({ op, ids }, extra || {}), 'api:' + op);
     if (r && r.ok && ['hide', 'show', 'confirm', 'keep-dup'].includes(op)) S.sel.clear();
@@ -451,7 +902,7 @@
     const r = await act('api-act', { op: 'delete', ids }, 'api:delete');
     if (r && r.ok) {
       S.sel.clear();
-      if (S.arg && ids.includes(Number(S.arg))) location.hash = '#/api';
+      if (S.arg && ids.includes(Number(S.arg))) location.hash = '#/' + S.route;
     }
   }
   async function bugMeta() {
@@ -525,39 +976,40 @@
     const xp = pct(s.excel.covered, s.excel.rows);
     const g = s.gate || {};
     return page(
-      head('Tổng quan', ['Nhánh đang ghi: ', el('b', { text: s.branch }), s.capture ? '. Ghi API đang bật.' : '. Ghi API đang tắt.'],
-        [btn('Test quyền chưa chạy', () => act('api-act', { op: 'replay-untested', ids: [] }, 'untested'), 'sub', 'untested'),
-          btn('+ Tạo nhánh', openCreateBranch)]),
+      head('Tổng quan', ['Đích ghi API hiện tại: ', el('b', { text: captureDestLabel(s) }), s.capture ? '. Ghi API đang bật.' : '. Ghi API đang tắt.'],
+        [btn('+ Ghi sẵn nút sắp bấm', () => openStageModal(), 'sub'),
+          btn('Test quyền chưa chạy', () => act('api-act', { op: 'replay-untested', ids: [] }, 'untested'), 'sub', 'untested'),
+          btn('+ Tạo nhánh', () => openCreateBranch())]),
       el('div', { class: 'kpis' },
         kpi(fmt(c.apis), 'API đã ghi', fmt(c.branches) + ' nhánh', '#/api'),
+        kpi(fmt(s.tempPathCount || 0), 'Trong Temp Path', s.tempPathMode ? 'Đang bật hứng API mới' : 'Bấm để phân loại vào Path', '#/temp-path', s.tempPathCount > 0),
         kpi(fmt(c.tested) + ' / ' + fmt(c.apis), 'Đã Test quyền', c.apis ? pct(c.tested, c.apis) + '% số API' : null, '#/phan-quyen'),
         kpi(fmt(c.risk), 'Nghi lỗi', 'Vai trò không được thấy nhưng gọi được', '#/phan-quyen', c.risk > 0),
         kpi(fmt(c.bad), 'Lỗi quyền', 'Sai với quyền mong đợi', '#/phan-quyen', c.bad > 0),
-        kpi(fmt(c.bugs), 'Lỗi đang mở', 'Đã ghi, chưa đóng', '#/loi', c.bugs > 0),
-        kpi(s.excel.loaded ? fmt(s.excel.covered) + ' / ' + fmt(s.excel.rows) : 'Chưa nạp', 'Dòng Excel đã gặp', s.excel.loaded ? xp + '%' : null, '#/excel')),
+        kpi(fmt(c.bugs), 'Lỗi đang mở', 'Đã ghi, chưa đóng', '#/loi', c.bugs > 0)),
       el('div', { class: 'grid2' },
         el('div', null, el('h2', { text: 'Cần làm ngay' }), el('div', { class: 'card' },
-          todo(s.held, 'Đang chặn', 'Request đang chờ bạn ở Proxy (giữ tối đa ' + s.heldWait + ' phút)', '#/cho-xu-ly', 'Xử lý'),
+          todo(s.held, 'Đang dừng tại Proxy', 'Request đang chờ bạn sửa / cho qua / trả 200 giả / hủy', '#/cho-xu-ly', 'Xử lý'),
+          todo(s.tempPathCount || 0, 'API trong Temp Path', 'API mới hứng vào vùng trống chờ bạn bỏ vào Path mong muốn', '#/temp-path', 'Phân loại'),
           todo(c.newApis, 'Chưa xếp nhánh', 'API mới chờ xác nhận nhánh', '#/cho-xu-ly', 'Xem'),
           todo(s.pushWaiting, 'Chờ đẩy', 'Tự đẩy đang hỏi: Đẩy hay Bỏ qua', '#/cho-xu-ly', 'Xem'),
-          todo(s.server.missing, 'Thiếu trên server', 'API có ở đây mà round trên server chưa có', '#/server', 'Mở Server'),
           todo(c.bugs, 'Lỗi đang mở', 'Lỗi đã ghi, chưa sửa hoặc chưa đóng', '#/loi', 'Mở Lỗi'))),
         el('div', null, el('h2', { text: 'Trạng thái' }), el('div', { class: 'card pad' },
           el('dl', { class: 'kv' },
             el('dt', { text: 'Ghi API' }), el('dd', null, tag(s.capture ? 'Đang bật' : 'Đang tắt', s.capture ? 'ok' : 'no')),
+            el('dt', { text: 'Temp Path' }), el('dd', null, tag(s.tempPathMode ? 'Đang bật hứng API' : 'Đang tắt', s.tempPathMode ? 'in' : 'no')),
             el('dt', { text: 'Tự gửi' }), el('dd', null, tag(s.autoSend ? 'Đang bật' : 'Đang tắt', s.autoSend ? 'ok' : 'no')),
             el('dt', { text: 'Cổng chặn' }), el('dd', { class: 'fg2', text: g.sentence || '-' }),
             el('dt', { text: 'Tài khoản' }), el('dd', { text: s.account }),
             el('dt', { text: 'Vai trò bật' }), el('dd', { class: 'num', text: fmt(c.enabledRoles) + ' / ' + fmt(c.roles) }),
             el('dt', { text: 'Server' }), el('dd', { text: s.server.ready ? s.server.line : 'Chưa cấu hình' }),
-            el('dt', { text: 'Tự đẩy' }), el('dd', { text: s.autoPush }),
-            el('dt', { text: 'Excel' }), el('dd', null, s.excel.loaded ? fmt(s.excel.covered) + ' / ' + fmt(s.excel.rows) + ' dòng đã gặp' : 'Chưa nạp',
+            el('dt', { text: 'Excel' }), el('dd', null, s.excel.loaded ? fmt(s.excel.covered) + ' / ' + fmt(s.excel.rows) + ' dòng đã gặp (' + xp + '%)' : 'Chưa nạp',
               s.excel.loaded ? el('progress', { class: 'prog', value: xp, max: '100', 'aria-label': 'Tỉ lệ Excel đã gặp' }) : null)),
           el('div', { class: 'btns note' }, btn('Nạp Excel', openExcel, 'sm'), btn('Đọc lại từ Server', () => act('server-fetch', {}, 'sfetch'), 'sm', 'sfetch'),
-            btn('Cổng chặn', openGate, 'sm'))))));
+            btn('Cổng chặn & Dừng request', openGate, 'sm'))))));
   }
 
-  // ------------------------------------------------------------------------------------------ page: API + detail
+  // ------------------------------------------------------------------------------------------ page: API + Temp Path + detail
   const API_TABS = {
     all: (r) => !r.hidden,
     new: (r) => !r.hidden && (r.isNew || r.dup),
@@ -566,6 +1018,24 @@
     hidden: (r) => r.hidden
   };
   const inBranch = (b, root) => !root || b === root || String(b).startsWith(root + ' >');
+  function toggleRowCheck(vis, id, on, shift) {
+    if (shift && S.lastChk != null) {
+      const a = vis.findIndex((x) => x.id === S.lastChk);
+      const b = vis.findIndex((x) => x.id === id);
+      if (a >= 0 && b >= 0) {
+        for (let i = Math.min(a, b); i <= Math.max(a, b); i++) {
+          if (on) S.sel.add(vis[i].id); else S.sel.delete(vis[i].id);
+        }
+        S.lastChk = id;
+        render();
+        return;
+      }
+    }
+    if (on) S.sel.add(id); else S.sel.delete(id);
+    S.lastChk = id;
+    render();
+  }
+
   function pageApis(rows) {
     const s = S.sum;
     if (!rows) return page(head('API', 'Đang tải danh sách API...'));
@@ -580,13 +1050,17 @@
     const roles = all.length ? all[0].cells.map((c) => c.role) : [];
     const cur = S.arg ? Number(S.arg) : null;
     const count = (k) => all.filter(API_TABS[k]).length;
-    const toggle = (id, on) => { if (on) S.sel.add(id); else S.sel.delete(id); render(); };
     const headChk = el('input', { type: 'checkbox', 'aria-label': 'Chọn tất cả API đang hiện', checked: vis.length > 0 && vis.every((r) => S.sel.has(r.id)),
       onchange: (e) => { for (const r of vis) { if (e.target.checked) S.sel.add(r.id); else S.sel.delete(r.id); } render(); } });
-    const tr = vis.map((r) => el('tr', { class: 'click' + (r.id === cur ? ' sel' : '') + (r.hidden ? ' dim' : ''), tabindex: '0', 'data-k': 'api:' + r.id,
-      onclick: () => openApi(r.id), onkeydown: (e) => { if (e.key === 'Enter') openApi(r.id); } },
+    const tr = vis.map((r) => el('tr', {
+      class: 'click' + (r.id === cur ? ' sel' : '') + (r.hidden ? ' dim' : ''), tabindex: '0', 'data-k': 'api:' + r.id,
+      onclick: () => openApi(r.id),
+      oncontextmenu: (ev) => apiCtx(ev, r),
+      onkeydown: (e) => { if (e.key === 'Enter') openApi(r.id); }
+    },
     el('td', { class: 'w-chk', onclick: (e) => e.stopPropagation() },
-      el('input', { type: 'checkbox', 'aria-label': 'Chọn API #' + r.id, checked: S.sel.has(r.id), onchange: (e) => toggle(r.id, e.target.checked) })),
+      el('input', { type: 'checkbox', 'aria-label': 'Chọn API #' + r.id, checked: S.sel.has(r.id),
+        onclick: (e) => { e.stopPropagation(); toggleRowCheck(vis, r.id, e.target.checked, e.shiftKey); } })),
     el('td', { class: 'api' }, method(r.method), path(r.path),
       r.isNew ? el('span', { class: 'badge t-new', text: 'Mới' }) : null, r.dup ? el('span', { class: 'badge t-new', text: 'Trùng' }) : null,
       r.edited ? el('span', { class: 'badge t-new', text: 'Đã sửa' }) : null, r.bugs ? el('span', { class: 'badge t-ri gap', text: r.bugs + ' lỗi' }) : null),
@@ -597,8 +1071,9 @@
     el('td', { class: 'nowrap' }, badge(r.server))));
     const picked = [...S.sel];
     const main = page(
-      head('API', ['Nhánh đang ghi: ', el('b', { text: s ? s.branch : '' }), '. API mới sẽ vào nhánh này.'],
-        [btn('Test quyền chưa chạy', () => act('api-act', { op: 'replay-untested', ids: [] }, 'untested'), 'sub', 'untested')]),
+      head('API', ['Đích ghi API mới: ', el('b', { text: captureDestLabel(s) }), ' · Chuột phải vào bất kỳ dòng API nào để thao tác nhanh.'],
+        [btn('+ Ghi sẵn nút sắp bấm', () => { S.stageOpen = true; drawChrome(); const n = $('#stageNameIn'); if (n) n.focus(); }, 'sub'),
+          btn('Test quyền chưa chạy', () => act('api-act', { op: 'replay-untested', ids: [] }, 'untested'), 'sub', 'untested')]),
       tabs('api', [['all', 'Tất cả', count('all')], ['new', 'Mới', count('new')], ['risk', 'Nghi lỗi', count('risk')],
         ['missing', 'Thiếu trên server', count('missing')], ['hidden', 'Đã ẩn', count('hidden')]], 'all'),
       el('div', { class: 'toolbar' },
@@ -607,10 +1082,11 @@
             onclick: () => { S.mf = m; render(); } }, m || 'Mọi method'))),
         sel(branchOptions(true), S.bf, { class: 'sel sm', 'aria-label': 'Lọc theo nhánh',
           onchange: (e) => { S.bf = e.target.value; e.target.blur(); render(); } })),
-      picked.length ? el('div', { class: 'bulkbar' }, el('span', null, 'Đã chọn ', el('b', { text: fmt(picked.length) }), ' API'),
+      picked.length ? el('div', { class: 'bulkbar' }, el('span', null, 'Đã chọn ', el('b', { text: fmt(picked.length) }), ' API (Shift+Click để chọn dải)'),
         el('div', { class: 'btns' },
           btn('Xác nhận', () => apiOp('confirm', picked), 'sm sub', 'api:confirm'),
-          btn('Chuyển nhánh', () => openMove(picked), 'sm'),
+          btn('Bỏ vào Path / Button...', () => openAssignModal(picked), 'sm pri'),
+          btn('Về Temp Path', () => act('temp-assign', { ids: picked, target: (s && s.tempPathName) || 'Temp Path', confirm: false }, 'tomv'), 'sm'),
           btn('Test quyền', () => apiOp('replay', picked), 'sm', 'api:replay'),
           btn('Repeater', () => apiOp('repeater', picked), 'sm', 'api:repeater'),
           t === 'hidden' ? btn('Hiện lại', () => apiOp('show', picked), 'sm', 'api:show') : btn('Ẩn', () => apiOp('hide', picked), 'sm', 'api:hide'),
@@ -620,6 +1096,125 @@
         empty: all.length ? null : empty('Chưa có API nào', 'Bật Ghi API ở thanh trên rồi duyệt web cần test qua Burp. API sẽ hiện ở đây.'),
         foot: [el('span', { class: 'num', text: 'Đang hiện ' + fmt(vis.length) + ' / ' + fmt(shown.length) + ' API'
           + (shown.length > LIMIT ? ' (giới hạn ' + fmt(LIMIT) + ' dòng, hãy lọc thêm)' : '') }), el('span', { text: s ? s.autoPush : '' })]
+      }));
+    return cur ? [main, detail()] : main;
+  }
+
+  // ------------------------------------------------------------------------------------------ page: Temp Path (additive staging)
+  function pageTempPath(rows) {
+    const s = S.sum;
+    if (!rows) return page(head('Temp Path', 'Đang tải vùng hứng API tạm...'));
+    const tempName = (s && s.tempPathName) || 'Temp Path';
+    const nonTempBranches = ((s && s.branchesList) || []).filter((b) => b !== tempName && !b.startsWith(tempName + ' >'));
+    if (!S.tempForm.target && nonTempBranches.length) {
+      S.tempForm.target = (s && s.branch && s.branch !== tempName) ? s.branch : nonTempBranches[0];
+    }
+    const allTemp = rows.filter((r) => !r.hidden && inBranch(r.branch, tempName));
+    const liveIds = new Set(allTemp.map((r) => r.id));
+    for (const id of [...S.sel]) if (!liveIds.has(id)) S.sel.delete(id);
+    const q = S.q;
+    const shown = allTemp.filter((r) => (!S.mf || r.method === S.mf) && has(q, r.method, r.path, r.host, '#' + r.id));
+    const vis = shown.slice(0, LIMIT);
+    const cur = S.arg ? Number(S.arg) : null;
+    const picked = [...S.sel];
+
+    const tf = S.tempForm;
+    const targetIn = inp(tf.target, { list: 'dlTempDest', placeholder: 'Chọn hoặc gõ nhánh đích (vd: Đơn hàng)', 'data-k': 'tp:target',
+      oninput: (e) => { tf.target = e.target.value; updateDestPreview(); } });
+    const ntSel = sel([['', 'Bỏ thẳng vào nhánh đích']].concat(NODE_OPTS), tf.nodeType || '', { 'data-k': 'tp:nt',
+      onchange: (e) => { tf.nodeType = e.target.value; render(); } });
+    const lblIn = inp(tf.label, { placeholder: 'Tên nút con (vd: A → button "A")', 'data-k': 'tp:lbl',
+      oninput: (e) => { tf.label = e.target.value; updateDestPreview(); } });
+    const destPrev = el('span', { class: 'mono fhint' });
+    function computedDest() {
+      const base = tf.target.trim();
+      const leaf = tf.nodeType ? formatLeafPreview(tf.nodeType, tf.label) : '';
+      return leaf ? (base ? base + ' > ' + leaf : leaf) : base;
+    }
+    function updateDestPreview() {
+      const d = computedDest();
+      destPrev.textContent = d ? ('→ Đích sẽ bỏ vào: ' + d) : '→ Chọn nhánh đích bên trên';
+    }
+    updateDestPreview();
+
+    const doQuickAssign = async (idsToMove) => {
+      if (!idsToMove.length) { toast('Tích chọn ít nhất 1 API trong Temp Path trước', true); return; }
+      if (!tf.target.trim() && !(tf.nodeType && tf.label.trim())) { targetIn.focus(); toast('Chọn hoặc gõ nhánh đích cần bỏ vào', true); return; }
+      if (tf.nodeType && !tf.label.trim()) { lblIn.focus(); toast('Nhập tên nút con hoặc đổi sang "Bỏ thẳng vào nhánh đích"', true); return; }
+      const r = await act('temp-assign', {
+        ids: idsToMove,
+        target: tf.target.trim(),
+        nodeType: tf.nodeType,
+        label: tf.nodeType ? tf.label.trim() : '',
+        confirm: true
+      }, 'tpassign');
+      if (r && r.ok !== false) { S.sel.clear(); tf.label = ''; render(); }
+    };
+    onEnter(targetIn, () => doQuickAssign(picked.length ? picked : vis.map((x) => x.id)));
+    onEnter(lblIn, () => doQuickAssign(picked.length ? picked : vis.map((x) => x.id)));
+
+    const headChk = el('input', { type: 'checkbox', 'aria-label': 'Chọn tất cả API trong Temp Path', checked: vis.length > 0 && vis.every((r) => S.sel.has(r.id)),
+      onchange: (e) => { for (const r of vis) { if (e.target.checked) S.sel.add(r.id); else S.sel.delete(r.id); } render(); } });
+    const tr = vis.map((r) => el('tr', {
+      class: 'click' + (r.id === cur ? ' sel' : ''), tabindex: '0', 'data-k': 'tpapi:' + r.id,
+      onclick: () => openApi(r.id),
+      oncontextmenu: (ev) => apiCtx(ev, r),
+      onkeydown: (e) => { if (e.key === 'Enter') openApi(r.id); }
+    },
+    el('td', { class: 'w-chk', onclick: (e) => e.stopPropagation() },
+      el('input', { type: 'checkbox', 'aria-label': 'Chọn API #' + r.id, checked: S.sel.has(r.id),
+        onclick: (e) => { e.stopPropagation(); toggleRowCheck(vis, r.id, e.target.checked, e.shiftKey); } })),
+    el('td', { class: 'mono mut num nowrap', text: '#' + r.id }),
+    el('td', { class: 'api' }, method(r.method), path(r.path)),
+    el('td', { class: 'mono mut nowrap', text: r.host }),
+    el('td', { class: 'mono num', text: statusTxt(r.status) }),
+    el('td', { class: 'mut nowrap', text: time(r.created) }),
+    el('td', { class: 'nowrap', onclick: (e) => e.stopPropagation() }, el('div', { class: 'btns' },
+      btn('Bỏ vào Path đã chọn', () => doQuickAssign([r.id]), 'xs sub'),
+      btn('Chọn Path khác...', () => openAssignModal([r.id]), 'xs'),
+      btn('Xóa', () => apiDelete([r.id]), 'xs danger')))));
+
+    const on = !!(s && s.tempPathMode);
+    const main = page(
+      head('Temp Path (Vùng trống hứng API mới)',
+        'Tính năng cộng thêm: khi bật Temp Path, mọi API mới đi qua Proxy sẽ chảy vào vùng trống này trước để bạn lọc, xem Raw Request rồi tự tay nhặt bỏ vào đúng nhánh / button mong muốn.',
+        [btn(on ? 'Đang hứng API vào Temp Path (Bấm để tắt)' : 'Bật hứng API mới vào Temp Path',
+          () => act('temp-mode', { on: !on }, 'tmode'), on ? 'pri' : 'sub', 'tmode'),
+        allTemp.length ? btn('Test quyền các API này', () => apiOp('replay', allTemp.map((x) => x.id)), 'sm') : null]),
+      el('div', { class: 'card pad assign-card' },
+        el('div', { class: 'btns' },
+          el('b', { text: 'Lựa API bỏ vào Path mong muốn' }),
+          destPrev),
+        nonTempBranches.length ? el('div', { class: 'quick-paths' },
+          el('span', { class: 'fhint', text: 'Nhánh có sẵn:' }),
+          nonTempBranches.slice(0, 14).map((b) => el('button', {
+            type: 'button', class: 'chip' + (tf.target === b ? ' active' : ''),
+            onclick: () => { tf.target = b; render(); }
+          }, b))) : null,
+        el('div', { class: 'assign-grid' },
+          field('Nhánh đích / Nhánh cha', targetIn),
+          field('Gắn nút con?', ntSel),
+          tf.nodeType ? field('Tên nút con (vd: A)', lblIn) : el('div', { class: 'fhint', text: 'Sẽ chuyển thẳng vào nhánh đích đã chọn.' }),
+          el('div', { class: 'btns' },
+            btn(picked.length ? ('Bỏ ' + fmt(picked.length) + ' API đã chọn vào Path') : ('Bỏ tất cả (' + fmt(vis.length) + ') vào Path'),
+              () => doQuickAssign(picked.length ? picked : vis.map((x) => x.id)), 'pri', 'tpassign', { disabled: !vis.length }))),
+        branchDatalist('dlTempDest')),
+      el('div', { class: 'toolbar' },
+        el('div', { class: 'chips', role: 'group', 'aria-label': 'Lọc theo method' }, [''].concat(METHODS).map((m) =>
+          el('button', { type: 'button', class: 'chip' + (S.mf === m ? ' active' : ''), 'aria-pressed': String(S.mf === m),
+            onclick: () => { S.mf = m; render(); } }, m || 'Mọi method'))),
+        picked.length ? el('div', { class: 'btns' },
+          el('span', { class: 'fhint', text: 'Đã chọn ' + fmt(picked.length) + ' API:' }),
+          btn('Chọn Path trong hộp thoại...', () => openAssignModal(picked), 'xs sub'),
+          btn('Ẩn', () => apiOp('hide', picked), 'xs'),
+          btn('Xóa', () => apiDelete(picked), 'xs danger'),
+          btn('Bỏ chọn', () => { S.sel.clear(); render(); }, 'xs')) : null),
+      table([headChk, '#', 'API', 'Host', 'Status', 'Lúc bắt', 'Thao tác nhanh'], tr, {
+        sk: 't:temp',
+        empty: empty('Temp Path đang trống', on
+          ? 'Đang bật hứng API mới vào Temp Path — hãy thao tác trên trang web mục tiêu, các API mới sẽ tự chảy vào đây để bạn lựa chọn.'
+          : 'Bật nút "Temp Path" ở thanh trên cùng (hoặc nút bên trên) khi bạn muốn API mới chảy vào vùng trống này trước khi xếp vào cây nhánh.',
+        !on ? btn('Bật hứng API vào Temp Path ngay', () => act('temp-mode', { on: true }, 'tmode'), 'pri') : null)
       }));
     return cur ? [main, detail()] : main;
   }
@@ -650,9 +1245,10 @@
 
   function detail() {
     const d = S.detail;
+    const backHref = '#/' + (S.route === 'temp-path' ? 'temp-path' : 'api');
     const shell = (...k) => el('aside', { class: 'aside', 'aria-label': 'Chi tiết API', 'data-sk': 'aside' }, k);
     if (!d) return shell(el('p', { class: 'mut', text: 'Đang tải chi tiết API...' }));
-    if (d.gone) return shell(empty('Không mở được API này', 'API có thể đã bị xóa trong Burp.'), el('div', { class: 'btns' }, el('a', { class: 'btn', href: '#/api' }, 'Đóng')));
+    if (d.gone) return shell(empty('Không mở được API này', 'API có thể đã bị xóa trong Burp.'), el('div', { class: 'btns' }, el('a', { class: 'btn', href: backHref }, 'Đóng')));
     const ids = [d.id];
     const dt = tabOf('dt', 'tong');
     let body;
@@ -664,14 +1260,15 @@
       el('div', { class: 'aside-hd' },
         el('div', { class: 'btns' }, method(d.method), el('span', { class: 'mono mut num', text: '#' + d.id }),
           d.hidden ? tag('Đã ẩn', 'no') : null, d.isNew ? tag('Mới', 'in') : null, d.dup ? tag('Trùng', 'wa') : null, d.edited ? tag('Đã sửa', 'in') : null),
-        el('a', { class: 'btn sm', href: '#/api', 'data-k': 'close' }, 'Đóng')),
+        el('a', { class: 'btn sm', href: backHref, 'data-k': 'close' }, 'Đóng')),
       el('div', { class: 'aside-path', text: d.path }),
       el('div', { class: 'aside-actions' },
         btn('Test quyền', () => apiOp('replay', ids), 'sm pri', 'api:replay'),
+        btn('Bỏ vào Path...', () => openAssignModal(ids), 'sm sub'),
         d.isNew ? btn('Xác nhận', () => apiOp('confirm', ids), 'sm sub', 'api:confirm') : null,
         d.dup ? btn('Giữ bản trùng', () => apiOp('keep-dup', ids), 'sm sub', 'api:keep-dup') : null,
-        btn('Đổi nhánh', () => openMove(ids), 'sm'),
         btn('Repeater', () => apiOp('repeater', ids), 'sm', 'api:repeater'),
+        btn('cURL', () => copyApiCurl(d.id), 'sm'),
         d.hidden ? btn('Hiện lại', () => apiOp('show', ids), 'sm', 'api:show') : btn('Ẩn', () => apiOp('hide', ids), 'sm', 'api:hide'),
         btn('Xóa', () => apiDelete(ids), 'sm danger')),
       tabs('dt', [['tong', 'Tổng quan'], ['sua', 'Sửa & gửi thử'], ['resp', 'Response'], ['loi', 'Lỗi & nhật ký', d.bugList.length || null]], 'tong', true),
@@ -823,24 +1420,34 @@
   }
   function pageBranches(d) {
     const q = S.q;
-    const list = (d ? d.list : []).filter((b) => has(q, b.name));
+    const list = (d ? d.list : []).filter((b) => has(q, b.name, b.nodeType));
     return page(
-      head('Nhánh', ['Nhánh đang ghi: ', el('b', { text: d ? d.active : '' }), '. Mỗi nhánh là một màn hình / luồng thao tác trên web cần test.'],
-        [btn('+ Tạo nhánh', openCreateBranch, 'pri')]),
-      table(['Nhánh', { t: 'API', c: 'nowrap' }, { t: 'Lỗi mở', c: 'nowrap' }, { t: 'Chưa xếp', c: 'nowrap' }, { t: 'Tạo lúc', c: 'nowrap' }, { t: '', c: 'nowrap' }],
-        list.map((b) => el('tr', { class: b.active ? 'sel' : null, 'data-depth': String(Math.min(5, b.depth)) },
-          el('td', null, el('div', { class: 'br-cell' }, b.depth ? el('span', { class: 'br-indent', text: '└' }) : null,
-            el('span', { class: 'trunc', title: b.name, text: b.leaf }), b.active ? el('span', { class: 'badge t-ok gap', text: 'Đang ghi' }) : null)),
-          el('td', { class: 'num nowrap', title: 'Trong nhánh / gồm cả nhánh con', text: fmt(b.apis) + (b.totalApis !== b.apis ? ' / ' + fmt(b.totalApis) : '') }),
-          el('td', { class: 'num', text: b.bugs ? fmt(b.bugs) : '' }),
-          el('td', { class: 'num', text: b.waiting ? fmt(b.waiting) : '' }),
-          el('td', { class: 'mut nowrap', text: time(b.created) }),
-          el('td', { class: 'nowrap' }, el('div', { class: 'btns' },
-            b.active ? null : btn('Ghi vào đây', () => act('branch-select', { name: b.name }), 'xs sub'),
-            btn('Xem API', () => { S.bf = b.name; S.tab.api = 'all'; location.hash = '#/api'; }, 'xs'),
-            btn('Đổi tên', () => openRename(b), 'xs'),
-            b.depth === 0 && b.name === 'Toppage' ? null : btn('Xóa', () => deleteBranch(b), 'xs danger'))))),
-        { empty: empty('Chưa có nhánh', 'Tạo nhánh trước khi crawl để API được xếp đúng chỗ.', btn('+ Tạo nhánh', openCreateBranch, 'pri')) }));
+      head('Nhánh', ['Nhánh đang ghi: ', el('b', { text: d ? d.active : '' }), ' · Chuột phải vào nhánh để ghi sẵn nút (button "A"), đổi loại Node hoặc phân quyền theo nhánh.'],
+        [btn('+ Ghi sẵn nút sắp bấm', () => openStageModal(d ? d.active : ''), 'sub'),
+          btn('+ Tạo nhánh', () => openCreateBranch(), 'pri')]),
+      table(['Nhánh', { t: 'Loại Node', c: 'nowrap' }, { t: 'API', c: 'nowrap' }, { t: 'Lỗi mở', c: 'nowrap' }, { t: 'Chưa xếp', c: 'nowrap' }, { t: 'Tạo lúc', c: 'nowrap' }, { t: '', c: 'nowrap' }],
+        list.map((b) => el('tr', {
+          class: b.active ? 'sel' : null,
+          'data-depth': String(Math.min(5, b.depth)),
+          oncontextmenu: (ev) => branchCtx(ev, b)
+        },
+        el('td', null, el('div', { class: 'br-cell' }, b.depth ? el('span', { class: 'br-indent', text: '└' }) : null,
+          nodeBadge(b.nodeType || 'folder'),
+          el('span', { class: 'trunc', title: b.name, text: b.leaf }),
+          b.temp ? el('span', { class: 'badge t-in gap', text: 'Vùng hứng tạm' }) : null,
+          b.active ? el('span', { class: 'badge t-ok gap', text: 'Đang ghi' }) : null)),
+        el('td', { class: 'nowrap' }, btn(b.nodeType || 'folder', () => openNodeTypeModal(b), 'xs')),
+        el('td', { class: 'num nowrap', title: 'Trong nhánh / gồm cả nhánh con', text: fmt(b.apis) + (b.totalApis !== b.apis ? ' / ' + fmt(b.totalApis) : '') }),
+        el('td', { class: 'num', text: b.bugs ? fmt(b.bugs) : '' }),
+        el('td', { class: 'num', text: b.waiting ? fmt(b.waiting) : '' }),
+        el('td', { class: 'mut nowrap', text: time(b.created) }),
+        el('td', { class: 'nowrap' }, el('div', { class: 'btns' },
+          b.active ? null : btn('Ghi vào đây', () => act('branch-select', { name: b.name }), 'xs sub'),
+          btn('+ Nút chờ', () => openStageModal(b.name), 'xs', null, { title: 'Ghi sẵn nút sắp bấm dưới nhánh này (vd: button "A")' }),
+          btn('Xem API', () => { if (b.temp) location.hash = '#/temp-path'; else { S.bf = b.name; S.tab.api = 'all'; location.hash = '#/api'; } }, 'xs'),
+          btn('Đổi tên', () => openRename(b), 'xs'),
+          b.depth === 0 && b.name === 'Toppage' ? null : btn('Xóa', () => deleteBranch(b), 'xs danger'))))),
+        { empty: empty('Chưa có nhánh', 'Tạo nhánh trước khi crawl để API được xếp đúng chỗ.', btn('+ Tạo nhánh', () => openCreateBranch(), 'pri')) }));
   }
 
   // ------------------------------------------------------------------------------------------ page: Phân quyền
@@ -853,21 +1460,24 @@
     let body;
     if (t === 'find') {
       body = table(['Mã', 'API', 'Nhánh', 'Vai trò', 'Kết luận', { t: 'Status', c: 'nowrap' }, { t: 'Giống', c: 'nowrap' }],
-        finds.map((f) => el('tr', { class: 'click', tabindex: '0', title: f.evidence, onclick: () => openApi(f.id), onkeydown: (e) => { if (e.key === 'Enter') openApi(f.id); } },
-          el('td', { class: 'mono mut nowrap', text: f.case }), el('td', { class: 'api' }, method(f.method), path(f.path)),
-          el('td', { class: 'mut nowrap trunc', text: f.branch }), el('td', { class: 'nowrap', text: f.role }), el('td', null, badge(f.verdict)),
-          el('td', { class: 'mono num', text: statusTxt(f.status) }), el('td', { class: 'num', text: f.similar + '%' }))),
+        finds.map((f) => el('tr', { class: 'click', tabindex: '0', title: f.evidence, onclick: () => openApi(f.id),
+          oncontextmenu: (ev) => apiCtx(ev, f), onkeydown: (e) => { if (e.key === 'Enter') openApi(f.id); } },
+        el('td', { class: 'mono mut nowrap', text: f.case }), el('td', { class: 'api' }, method(f.method), path(f.path)),
+        el('td', { class: 'mut nowrap trunc', text: f.branch }), el('td', { class: 'nowrap', text: f.role }), el('td', null, badge(f.verdict)),
+        el('td', { class: 'mono num', text: statusTxt(f.status) }), el('td', { class: 'num', text: f.similar + '%' }))),
         { empty: empty('Chưa có nghi lỗi', 'Khi Test quyền thấy vai trò gọi được API mà nó không được thấy, dòng đó hiện ở đây.') });
     } else {
       body = table([{ t: 'API' }, { t: 'Nhánh' }, ...roles.map((r) => ({ t: r, c: 'nowrap' }))],
-        rows.slice(0, LIMIT).map((r) => el('tr', { class: 'click', tabindex: '0', onclick: () => openApi(r.id), onkeydown: (e) => { if (e.key === 'Enter') openApi(r.id); } },
-          el('td', { class: 'api' }, method(r.method), path(r.path)), el('td', { class: 'mut nowrap trunc', text: r.branch }),
-          r.cells.map((c) => el('td', { class: 'nowrap' }, badge(c))))),
+        rows.slice(0, LIMIT).map((r) => el('tr', { class: 'click', tabindex: '0', onclick: () => openApi(r.id),
+          oncontextmenu: (ev) => apiCtx(ev, r), onkeydown: (e) => { if (e.key === 'Enter') openApi(r.id); } },
+        el('td', { class: 'api' }, method(r.method), path(r.path)), el('td', { class: 'mut nowrap trunc', text: r.branch }),
+        r.cells.map((c) => el('td', { class: 'nowrap' }, badge(c))))),
         { empty: empty('Chưa có API', 'Ghi API rồi Test quyền để thấy bảng này.') });
     }
     return page(
-      head('Phân quyền', 'Mỗi vai trò gọi lại từng API. OK, Chặn là đúng mong đợi; Nghi lỗi, Lỗi quyền cần xem kỹ.',
-        [btn('Test quyền chưa chạy', () => act('api-act', { op: 'replay-untested', ids: [] }, 'untested'), 'sub', 'untested'),
+      head('Phân quyền', 'Mỗi vai trò gọi lại từng API. OK, Chặn là đúng mong đợi; Nghi lỗi, Lỗi quyền cần xem kỹ. Chuột phải vào dòng để thao tác nhanh.',
+        [btn('Phạm vi vai trò theo Nhánh / API...', () => openRoleScopeModal('BRANCH', []), 'sm'),
+          btn('Test quyền chưa chạy', () => act('api-act', { op: 'replay-untested', ids: [] }, 'untested'), 'sub', 'untested'),
           btn('Test lại tất cả', async () => {
             if (await confirmBox('Test lại toàn bộ?', 'Mọi API sẽ được gửi lại bằng tất cả vai trò đang bật. Có thể tốn thời gian và tạo nhiều request.', 'Test lại tất cả')) {
               act('api-act', { op: 'replay-all', ids: [] }, 'replayall');
@@ -887,7 +1497,7 @@
       head('Lỗi', 'Lỗi đã ghi trên API: đổi trạng thái ngay trong bảng, bấm dòng để mở API.', [btn('+ Ghi lỗi mới', () => openBug(null, null), 'pri')]),
       tabs('bug', [['open', 'Đang mở', all.filter((b) => b.open).length], ['all', 'Tất cả', all.length]], 'open'),
       table([{ t: 'Mức', c: 'nowrap' }, 'Loại', 'API', 'Vai trò', 'Trạng thái', 'Ghi chú', { t: 'Người ghi', c: 'nowrap' }, ''],
-        list.map((b) => el('tr', { class: 'click', tabindex: '0', onclick: () => openApi(b.id) },
+        list.map((b) => el('tr', { class: 'click', tabindex: '0', onclick: () => openApi(b.id), oncontextmenu: (ev) => apiCtx(ev, b) },
           el('td', null, tag(b.severity, SEV[b.sevKey] || 'no')),
           el('td', null, b.type, el('div', { class: 'mono mut', text: b.code })),
           el('td', { class: 'api' }, method(b.method), path(b.path)),
@@ -900,64 +1510,342 @@
         { empty: empty(t === 'open' ? 'Không có lỗi đang mở' : 'Chưa ghi lỗi nào', 'Ghi lỗi từ chi tiết API hoặc bấm "Ghi lỗi mới".') }));
   }
 
-  // ------------------------------------------------------------------------------------------ page: Vai trò
+  // ------------------------------------------------------------------------------------------ page: Vai trò (Fine-grained Role Studio)
+  function splitCookiesInRules(rules) {
+    let changed = 0;
+    const out = [];
+    for (const h of rules) {
+      if ((h.mode || 'REPLACE') === 'REPLACE' && low(h.name).trim() === 'cookie' && String(h.value || '').includes('=')) {
+        const parts = String(h.value).split(';').map((s) => s.trim()).filter(Boolean);
+        let added = 0;
+        for (const p of parts) {
+          const eq = p.indexOf('=');
+          if (eq > 0) {
+            out.push({ mode: 'COOKIE_SET', name: p.slice(0, eq).trim(), value: p.slice(eq + 1).trim() });
+            added++;
+          }
+        }
+        if (added > 0) { changed++; continue; }
+      }
+      out.push(h);
+    }
+    return { out, changed };
+  }
+
+  function mergeCookieSetInRules(rules) {
+    const pairs = [];
+    const rest = [];
+    for (const h of rules) {
+      if (h.mode === 'COOKIE_SET' && String(h.name || '').trim()) {
+        pairs.push(String(h.name).trim() + '=' + String(h.value || ''));
+      } else rest.push(h);
+    }
+    if (pairs.length) rest.push({ mode: 'REPLACE', name: 'Cookie', value: pairs.join('; ') });
+    return { out: rest, count: pairs.length };
+  }
+
+  function openRoleScopeModal(initScope, initTargets) {
+    const roles = (S.sum && S.sum.rolesList) || [];
+    if (!roles.length) { toast('Thêm vai trò trước khi cấu hình phạm vi', true); return; }
+    const scope = sel([
+      ['BRANCH', 'Theo Nhánh (áp cho nhánh & các nhánh con)'],
+      ['API', 'Theo API cụ thể (danh sách ID)'],
+      ['GLOBAL', 'Toàn bộ Workspace']
+    ], initScope || 'BRANCH');
+    const actSel = sel([['1', 'BẬT các vai trò đã chọn ở phạm vi này'], ['0', 'TẮT (bỏ qua) các vai trò đã chọn ở phạm vi này']], '1');
+    const branchIn = inp((initScope === 'BRANCH' && initTargets && initTargets[0]) || (S.sum && S.sum.branch) || 'Toppage',
+      { list: 'dlScopeBranch', placeholder: 'Tên nhánh (vd: Đơn hàng)' });
+    const apiIn = inp(initScope === 'API' && initTargets ? initTargets.join(', ') : ([...S.sel].join(', ')),
+      { class: 'inp mono', placeholder: 'Danh sách ID API, cách nhau bởi dấu phẩy (vd: 1, 2, 5)' });
+    const applyEx = chk('Áp dụng cập nhật ngay cho các API đã ghi sẵn', true);
+    const roleChks = roles.map((r) => [r, chk(r, true)]);
+    const fBr = field('Nhánh áp dụng', branchIn, 'Áp dụng cho nhánh này và toàn bộ nhánh con bên trong.');
+    const fApi = field('ID các API áp dụng', apiIn);
+    const sync = () => {
+      fBr.hidden = scope.value !== 'BRANCH';
+      fApi.hidden = scope.value !== 'API';
+    };
+    scope.addEventListener('change', sync);
+    sync();
+    modalForm({
+      title: 'Phạm vi bật / tắt vai trò (Toàn bộ · Nhánh · API)',
+      okLabel: 'Áp dụng phạm vi',
+      body: [
+        el('div', { class: 'fgrid' }, field('Phạm vi', scope), field('Thao tác', actSel)),
+        fBr, branchDatalist('dlScopeBranch'), fApi,
+        el('div', { class: 'field' },
+          el('div', { class: 'btns' },
+            el('span', { class: 'flabel grow', text: 'Chọn vai trò áp dụng' }),
+            btn('Chọn hết', () => roleChks.forEach(([, c]) => { c.input.checked = true; }), 'xs'),
+            btn('Bỏ hết', () => roleChks.forEach(([, c]) => { c.input.checked = false; }), 'xs')),
+          el('div', { class: 'btns' }, roleChks.map(([, c]) => c.box))),
+        el('div', { class: 'field' }, applyEx.box)
+      ],
+      onOk: (setErr) => {
+        const pickedRoles = roleChks.filter(([, c]) => c.input.checked).map(([r]) => r);
+        if (!pickedRoles.length) { setErr('Chọn ít nhất 1 vai trò'); return false; }
+        let targets = [];
+        if (scope.value === 'BRANCH') {
+          targets = splitList(branchIn.value);
+          if (!targets.length) { setErr('Nhập tên nhánh áp dụng'); return false; }
+        } else if (scope.value === 'API') {
+          targets = splitList(apiIn.value).map((x) => Number(x.replace(/^#/, ''))).filter((n) => n > 0);
+          if (!targets.length) { setErr('Nhập ít nhất 1 ID API hợp lệ'); return false; }
+        }
+        return submit('role-scope', {
+          roles: pickedRoles,
+          enable: actSel.value === '1',
+          scope: scope.value,
+          targets,
+          applyExisting: applyEx.input.checked
+        }, setErr);
+      }
+    });
+  }
+
+  async function openQuickRoleImport() {
+    let m;
+    try { m = await roleMeta(); } catch (e) { toast(e.message, true); return; }
+    const name = inp('', { placeholder: 'Ví dụ: 02_Manager hoặc 03_UserB' });
+    const tier = sel([['', 'Tự đoán theo tên / header']].concat(m.tiers.map((t) => [t.key, t.badge + ' ' + t.label])), '');
+    const raw = ta('', { class: 'code-ed', rows: '8', placeholder: 'Dán bất kỳ thứ gì vào đây:\n• Raw HTTP Request copy từ Burp / DevTools\n• Lệnh Copy as cURL (curl ... -H "Authorization: ..." -b "...")\n• Chuỗi Cookie: session=abc; csrf=xyz\n• Chuỗi Bearer eyJ... hoặc token JWT trần\n• JSON đăng nhập {"access_token": "eyJ..."}' });
+    const splitCk = chk('Tách lẻ từng biến Cookie thành COOKIE_SET (dễ bật/tắt/sửa từng cookie riêng)', true);
+    const en = chk('Bật vai trò này ngay để Test quyền', true);
+    const previewBox = el('div', { class: 'note' });
+    let extracted = [];
+    const doParse = async () => {
+      if (!raw.value.trim()) { previewBox.textContent = ''; extracted = []; return; }
+      try {
+        const res = await post('role-parse', { text: raw.value, splitCookies: splitCk.input.checked });
+        extracted = res.headers || [];
+        previewBox.replaceChildren(res.ok
+          ? el('div', null, tag(res.note, 'ok'),
+            el('div', { class: 'rules note' }, extracted.map((h) => el('div', { class: 'mono rule-line' },
+              el('span', { class: 'mut', text: h.mode + ' ' }), el('b', { text: h.name }), h.value ? ': ' + h.value : ''))))
+          : el('span', { class: 'ferr', text: res.note }));
+      } catch (e) { previewBox.textContent = e.message; }
+    };
+    splitCk.input.addEventListener('change', doParse);
+    modalForm({
+      title: 'Trích xuất nhanh Vai trò từ Request / cURL / Cookie / JWT',
+      okLabel: 'Tạo vai trò',
+      lg: true,
+      enter: [name],
+      body: [
+        el('div', { class: 'fgrid' }, field('Tên vai trò mới', name), field('Nhóm quyền', tier)),
+        field('Dán Request / cURL / Cookie / Token / JSON đăng nhập', raw),
+        el('div', { class: 'btns' }, splitCk.box, en.box, btn('Xem kết quả tách thử', doParse, 'xs sub')),
+        previewBox
+      ],
+      onOk: async (setErr) => {
+        if (!name.value.trim()) { setErr('Nhập tên vai trò'); return false; }
+        if (!raw.value.trim()) { setErr('Dán dữ liệu cần trích xuất'); return false; }
+        const res = await post('role-parse', { text: raw.value, splitCookies: splitCk.input.checked });
+        if (!res.ok || !(res.headers || []).length) { setErr(res.note || 'Không tách được header/cookie xác thực'); return false; }
+        return submit('role-save', { index: -1, name: name.value.trim(), enabled: en.input.checked, tier: tier.value, headers: res.headers }, setErr);
+      }
+    });
+  }
+
   async function openRole(r) {
     let m;
     try { m = await roleMeta(); } catch (e) { toast(e.message, true); return; }
-    const name = inp(r ? r.name : '', { placeholder: 'Ví dụ: 05_User' });
+    const name = inp(r ? r.name : '', { placeholder: 'Ví dụ: 01_Admin, 02_Manager, 03_UserA' });
     const tier = sel([['', 'Tự đoán theo tên / header']].concat(m.tiers.map((t) => [t.key, t.badge + ' ' + t.label])), r ? r.tierKey : '');
     const en = chk('Bật vai trò này khi Test quyền', r ? r.enabled : true);
     const rules = (r ? r.headers : []).map((h) => Object.assign({}, h));
     if (!rules.length) rules.push({ mode: 'REPLACE', name: 'Authorization', value: 'Bearer ' });
     const box = el('div');
     const modeOpts = m.modes.map((x) => [x.key, x.label]);
+    const cleanRules = () => rules.filter((h) => String(h.name || '').trim()).map((h) => ({ mode: h.mode || 'REPLACE', name: h.name.trim(), value: h.value || '' }));
+    const moveRule = (i, d) => {
+      const j = i + d;
+      if (j < 0 || j >= rules.length) return;
+      const tmp = rules[i]; rules[i] = rules[j]; rules[j] = tmp;
+      draw();
+    };
     const draw = () => {
-      box.replaceChildren(...rules.map((h, i) => el('div', { class: 'rule-row' },
+      box.replaceChildren(...(rules.length ? rules.map((h, i) => el('div', { class: 'rule-row' },
         sel(modeOpts, h.mode || 'REPLACE', { class: 'sel sm', 'aria-label': 'Kiểu luật', onchange: (e) => { h.mode = e.target.value; } }),
-        inp(h.name, { class: 'inp sm mono', placeholder: 'Header / cookie', 'aria-label': 'Tên header', oninput: (e) => { h.name = e.target.value; } }),
-        inp(h.value, { class: 'inp sm mono', placeholder: 'Giá trị (token, cookie...)', 'aria-label': 'Giá trị', oninput: (e) => { h.value = e.target.value; } }),
-        btn('Bỏ', () => { rules.splice(i, 1); draw(); }, 'xs danger'))));
+        inp(h.name, { class: 'inp sm mono', placeholder: 'Tên Header hoặc tên biến Cookie', 'aria-label': 'Tên header', oninput: (e) => { h.name = e.target.value; } }),
+        inp(h.value, { class: 'inp sm mono', placeholder: h.mode === 'REMOVE' || h.mode === 'COOKIE_REMOVE' ? '(bỏ trống khi xóa)' : 'Giá trị đầy đủ (token, cookie...)', 'aria-label': 'Giá trị', oninput: (e) => { h.value = e.target.value; } }),
+        el('div', { class: 'btns nowrap' },
+          btn('↑', () => moveRule(i, -1), 'xs', null, { disabled: i === 0, title: 'Lên trên' }),
+          btn('↓', () => moveRule(i, 1), 'xs', null, { disabled: i === rules.length - 1, title: 'Xuống dưới' }),
+          btn('Bỏ', () => { rules.splice(i, 1); draw(); }, 'xs danger'))))
+        : [el('p', { class: 'fhint', text: 'Chưa có luật nào. Thêm dòng hoặc dán Request bên trên để tự điền.' })]));
     };
     draw();
     const add = (mode, n, v) => { rules.push({ mode, name: n, value: v }); draw(); };
-    modalForm({ title: r ? 'Sửa vai trò' : 'Thêm vai trò', okLabel: r ? 'Lưu vai trò' : 'Thêm vai trò', lg: true, enter: [name],
-      body: [el('div', { class: 'fgrid' }, field('Tên vai trò', name), field('Nhóm quyền', tier)), el('div', { class: 'field' }, en.box),
-        el('h3', { text: 'Header / cookie thay vào request' }),
-        el('p', { class: 'fhint', text: 'REPLACE: thay header cùng tên · ADD: thêm header · REMOVE: bỏ header · COOKIE_SET / COOKIE_REMOVE: sửa một cookie trong Cookie.' }),
+
+    // Inline smart credential extractor inside Role Editor
+    const pasteTa = ta('', { class: 'code-ed', rows: '4', placeholder: 'Dán Request từ Burp / lệnh cURL / Cookie: a=1; b=2 / Bearer eyJ... / JSON {"access_token":"..."} để tự tách vào bảng dưới' });
+    const pasteSplit = chk('Tách lẻ từng Cookie (COOKIE_SET)', true);
+    const applyPaste = async (replaceAll) => {
+      if (!pasteTa.value.trim()) { pasteTa.focus(); toast('Dán Request / cURL / Cookie / Token vào ô trước', true); return; }
+      try {
+        const res = await post('role-parse', { text: pasteTa.value, splitCookies: pasteSplit.input.checked });
+        if (!res.ok || !(res.headers || []).length) { toast(res.note || 'Không tìm thấy header xác thực', true); return; }
+        if (replaceAll) rules.length = 0;
+        else if (rules.length === 1 && rules[0].name === 'Authorization' && rules[0].value.trim() === 'Bearer') rules.length = 0;
+        for (const h of res.headers) rules.push(Object.assign({}, h));
+        pasteTa.value = '';
+        draw();
+        toast(res.note);
+      } catch (e) { toast(e.message, true); }
+    };
+
+    // Live dry-run preview against a captured API
+    const previewOut = el('div');
+    const apiList = (S.data.api || []).filter((x) => !x.hidden);
+    const apiPick = sel([['-1', 'API mới nhất trong Workspace']].concat(apiList.slice(0, 80).map((a) => [String(a.id), '#' + a.id + ' ' + a.method + ' ' + a.path])), '-1', { class: 'sel sm' });
+    const runPreview = async () => {
+      try {
+        const res = await post('role-preview', { id: Number(apiPick.value), headers: cleanRules() });
+        if (!res.ok) { toast(res.note || 'Chưa có API để xem trước', true); return; }
+        previewOut.replaceChildren(
+          el('div', { class: 'fhint note', text: 'Áp thử lên API #' + res.id + ' (' + res.api + '):' }),
+          el('div', { class: 'preview-split' },
+            el('div', null, el('span', { class: 'flabel', text: 'Request gốc' }), el('pre', { class: 'code', text: splitHttp(res.before)[0] })),
+            el('div', null, el('span', { class: 'flabel', text: 'Sau khi áp vai trò này' }), el('pre', { class: 'code', text: splitHttp(res.after)[0] }))));
+      } catch (e) { toast(e.message, true); }
+    };
+
+    modalForm({ title: r ? ('Thiết lập vai trò: ' + r.name) : 'Thêm vai trò mới', okLabel: r ? 'Lưu vai trò' : 'Thêm vai trò', lg: true, enter: [name],
+      body: [
+        el('div', { class: 'fgrid' }, field('Tên vai trò (nên đánh số thứ tự 01_, 02_...)', name), field('Nhóm quyền', tier)),
+        el('div', { class: 'field' }, en.box),
+        details('role-import-inline', 'Trích xuất tự động từ Request / cURL / Cookie / JWT / JSON đăng nhập',
+          el('div', { class: 'import-box' },
+            pasteTa,
+            el('div', { class: 'btns' }, pasteSplit.box,
+              btn('Tách & Thay toàn bộ bảng dưới', () => applyPaste(true), 'xs pri'),
+              btn('Tách & Gộp thêm vào bảng', () => applyPaste(false), 'xs sub')))),
+        el('div', { class: 'toolbar' },
+          el('h3', { class: 'grow', text: 'Luật Header & Cookie áp vào Request (' + rules.length + ')' }),
+          el('div', { class: 'btns' },
+            btn('Tách lẻ Cookie → COOKIE_SET', () => {
+              const res = splitCookiesInRules(rules);
+              if (!res.changed) { toast('Không có dòng Cookie nguyên chuỗi nào để tách', true); return; }
+              rules.splice(0, rules.length, ...res.out);
+              draw();
+              toast('Đã tách lẻ từng biến Cookie (COOKIE_SET)');
+            }, 'xs sub'),
+            btn('Gộp COOKIE_SET → 1 Cookie', () => {
+              const res = mergeCookieSetInRules(rules);
+              if (!res.count) { toast('Không có dòng COOKIE_SET nào để gộp', true); return; }
+              rules.splice(0, rules.length, ...res.out);
+              draw();
+              toast('Đã gộp ' + res.count + ' biến thành 1 dòng Cookie');
+            }, 'xs'))),
+        el('p', { class: 'fhint', text: 'REPLACE: ghi đè header · ADD: thêm dòng header · REMOVE: xóa sạch header · COOKIE_SET: đặt/sửa đúng 1 biến trong Cookie · COOKIE_REMOVE: xóa đúng 1 biến khỏi Cookie.' }),
         box,
-        el('div', { class: 'btns note' }, btn('+ Thêm dòng', () => add('REPLACE', '', ''), 'xs'),
-          btn('+ Authorization', () => add('REPLACE', 'Authorization', 'Bearer '), 'xs'), btn('+ Cookie', () => add('REPLACE', 'Cookie', ''), 'xs'),
-          btn('+ Bỏ đăng nhập', () => { add('REMOVE', 'Authorization', ''); add('REMOVE', 'Cookie', ''); }, 'xs'))],
+        el('div', { class: 'btns note' },
+          btn('+ Thêm dòng', () => add('REPLACE', '', ''), 'xs'),
+          btn('+ Authorization Bearer', () => add('REPLACE', 'Authorization', 'Bearer '), 'xs'),
+          btn('+ Cookie (nguyên chuỗi)', () => add('REPLACE', 'Cookie', ''), 'xs'),
+          btn('+ 1 biến Cookie (COOKIE_SET)', () => add('COOKIE_SET', 'session_id', ''), 'xs'),
+          btn('+ X-API-Key', () => add('REPLACE', 'X-API-Key', ''), 'xs'),
+          btn('+ X-CSRF-Token', () => add('REPLACE', 'X-CSRF-Token', ''), 'xs'),
+          btn('+ Bỏ đăng nhập (Xóa Auth & Cookie)', () => { add('REMOVE', 'Authorization', '[REMOVE]'); add('REMOVE', 'Cookie', '[REMOVE]'); }, 'xs')),
+        el('div', { class: 'card pad note' },
+          el('div', { class: 'btns' },
+            el('b', { text: 'Xem trước Header sau khi áp vai trò:' }),
+            apiPick,
+            btn('Xem trước ngay', runPreview, 'xs sub')),
+          previewOut)
+      ],
       onOk: (setErr) => {
         if (!name.value.trim()) { setErr('Nhập tên vai trò'); return false; }
         return submit('role-save', { index: r ? r.index : -1, name: name.value.trim(), enabled: en.input.checked, tier: tier.value,
-          headers: rules.filter((h) => String(h.name || '').trim()).map((h) => ({ mode: h.mode || 'REPLACE', name: h.name.trim(), value: h.value || '' })) }, setErr);
+          headers: cleanRules() }, setErr);
       } });
   }
+
+  function roleCtx(ev, r, total, acc) {
+    openCtx(ev, 'Vai trò: ' + r.name, [
+      { label: 'Sửa chi tiết vai trò...', run: () => openRole(r) },
+      { label: r.enabled ? 'Tắt vai trò này' : 'Bật vai trò này', run: () => act('role-toggle', { index: r.index, enabled: !r.enabled }) },
+      { label: 'Nhân bản thành vai trò mới', run: () => act('role-clone', { index: r.index }) },
+      acc !== r.name ? { label: 'Đặt làm Tài khoản crawl', run: () => act('crawl-account', { role: r.name }) }
+        : { label: 'Gỡ Tài khoản crawl (về Tự nhận diện)', run: () => act('crawl-account', { role: '' }) },
+      '-',
+      r.index > 0 ? { label: 'Chuyển lên trên (cột đứng trước)', run: () => act('role-move', { index: r.index, delta: -1 }) } : null,
+      r.index < total - 1 ? { label: 'Chuyển xuống dưới (cột đứng sau)', run: () => act('role-move', { index: r.index, delta: 1 }) } : null,
+      { label: 'Áp phạm vi theo Nhánh / API...', run: () => openRoleScopeModal('BRANCH', []) },
+      '-',
+      { label: 'Xóa vai trò...', danger: true, run: async () => {
+        if (await confirmBox('Xóa vai trò ' + r.name + '?', 'Kết quả Test quyền của vai trò này trên các API sẽ bị bỏ.', 'Xóa vai trò', true)) act('role-delete', { index: r.index });
+      } }
+    ]);
+  }
+
   function pageRoles(d) {
     const q = S.q;
-    const list = (d ? d.list : []).filter((r) => has(q, r.name, r.tier, r.headers.map((h) => h.name + ' ' + h.value).join(' ')));
+    const all = d ? d.list : [];
+    const list = all.filter((r) => has(q, r.name, r.tier, r.jwtWho, r.headers.map((h) => h.name + ' ' + h.value).join(' ')));
     const acc = d ? d.account : '';
+    const branchRules = (d && d.branchRules) || [];
+    const enabledCnt = all.filter((r) => r.enabled).length;
+    const expiredCnt = all.filter((r) => r.jwtExpired).length;
     return page(
-      head('Vai trò', 'Tài khoản dùng để Test quyền. Token / cookie hiển thị đầy đủ để bạn kiểm tra nhanh.', [btn('+ Thêm vai trò', () => openRole(null), 'pri')]),
-      el('div', { class: 'card pad note' }, el('div', { class: 'fgrid' },
-        field('Tài khoản crawl', sel([['', 'Tự nhận diện']].concat((d ? d.list : []).map((r) => [r.name, r.name])), acc, {
-          onchange: (e) => { e.target.blur(); act('crawl-account', { role: e.target.value }); } }),
-        'Request bạn duyệt web qua Burp được coi là của tài khoản này.'))),
-      table([{ t: 'Bật', c: 'nowrap' }, 'Vai trò', 'Nhóm', 'Header / cookie', ''],
-        list.map((r) => el('tr', null,
-          el('td', null, el('button', { type: 'button', class: 'pill', role: 'switch', 'aria-checked': String(!!r.enabled), 'aria-label': (r.enabled ? 'Tắt ' : 'Bật ') + r.name,
+      head('Vai trò (Role Studio)',
+        'Quản lý chi tiết từng tài khoản / quyền để Test phân quyền. Hỗ trợ tách lẻ từng biến Cookie, giải mã & cảnh báo hạn JWT, sắp thứ tự cột và bật/tắt riêng theo từng Nhánh hoặc API. Toàn bộ token / cookie hiển thị đầy đủ không che.',
+        [btn('Trích xuất từ Request / cURL / Cookie', openQuickRoleImport, 'sub'),
+          btn('+ Vai trò Khách', () => act('role-guest', {}, 'rguest'), 'sm', 'rguest'),
+          btn('Phạm vi Nhánh / API', () => openRoleScopeModal('BRANCH', []), 'sm'),
+          btn('+ Thêm vai trò', () => openRole(null), 'pri')]),
+      el('div', { class: 'kpis' },
+        kpi(fmt(all.length), 'Tổng vai trò', fmt(enabledCnt) + ' đang bật Test quyền'),
+        kpi(acc || 'Tự nhận diện', 'Tài khoản crawl', 'Dùng làm mốc so sánh gốc'),
+        kpi(fmt(expiredCnt), 'JWT hết hạn', expiredCnt ? 'Cần dán lại token mới' : 'Chưa có token hết hạn', null, expiredCnt > 0),
+        kpi(fmt(branchRules.length), 'Luật riêng theo Nhánh', 'Bật/tắt vai trò theo từng cụm chức năng')),
+      el('div', { class: 'card pad note' },
+        el('div', { class: 'toolbar' },
+          el('div', { class: 'grow' },
+            field('Tài khoản đang dùng để duyệt Web (Tài khoản crawl)', sel([['', 'Tự nhận diện theo Header / Cookie']].concat(all.map((r) => [r.name, r.name])), acc, {
+              onchange: (e) => { e.target.blur(); act('crawl-account', { role: e.target.value }); } }),
+            'Request đi qua Burp Proxy được ghi nhận cho tài khoản này để đối chiếu với các vai trò khác.')),
+          all.length ? el('div', { class: 'btns' },
+            btn('Bật tất cả', () => act('role-bulk', { enabled: true }, 'rbulk1'), 'sm', 'rbulk1'),
+            btn('Tắt tất cả', () => act('role-bulk', { enabled: false }, 'rbulk0'), 'sm', 'rbulk0')) : null)),
+      table([{ t: 'Bật', c: 'nowrap' }, { t: 'Thứ tự', c: 'nowrap' }, 'Vai trò', 'Nhóm', 'Chi tiết Header / Cookie / JWT (hiển thị đầy đủ)', ''],
+        list.map((r) => el('tr', { oncontextmenu: (ev) => roleCtx(ev, r, all.length, acc) },
+          el('td', null, el('button', { type: 'button', class: 'pill' + (r.enabled ? ' on' : ''), role: 'switch', 'aria-checked': String(!!r.enabled), 'aria-label': (r.enabled ? 'Tắt ' : 'Bật ') + r.name,
             onclick: () => act('role-toggle', { index: r.index, enabled: !r.enabled }, 'role:' + r.index) }, el('span', { class: 'sw' }, el('span', { class: 'knob' })))),
-          el('td', null, el('b', { text: r.name }), acc === r.name ? el('span', { class: 'badge t-in gap', text: 'Tài khoản crawl' }) : null),
+          el('td', { class: 'nowrap' }, el('div', { class: 'ord-btns' },
+            btn('▲', () => act('role-move', { index: r.index, delta: -1 }, 'rmv:' + r.index), 'xs', null, { disabled: r.index === 0, title: 'Đưa vai trò lên trước' }),
+            btn('▼', () => act('role-move', { index: r.index, delta: 1 }, 'rmv:' + r.index), 'xs', null, { disabled: r.index === all.length - 1, title: 'Đưa vai trò xuống sau' }))),
+          el('td', null,
+            el('div', { class: 'btns' }, el('b', { text: r.name }),
+              acc === r.name ? el('span', { class: 'badge t-in', text: 'Tài khoản crawl' }) : null),
+            r.jwtWho ? el('div', { class: 'mono fhint', text: r.jwtWho }) : null),
           el('td', { class: 'nowrap' }, tag(r.badge + ' ' + r.tier, 'no')),
           el('td', { class: 'wrap' },
-            r.noAuth ? tag('Bỏ đăng nhập', 'wa') : null,
+            el('div', { class: 'btns' },
+              r.noAuth ? tag('Bỏ đăng nhập (Guest)', 'wa') : null,
+              r.cookies ? tag(fmt(r.cookies) + ' cookie', 'in') : null,
+              r.jwtTtl ? tag('JWT: ' + r.jwtTtl, r.jwtExpired ? 'ba' : 'ok') : null),
             r.headers.length ? el('div', { class: 'rules' }, r.headers.map((h) => el('div', { class: 'mono rule-line' },
               el('span', { class: 'mut', text: h.mode + ' ' }), el('b', { text: h.name }), h.value ? ': ' + h.value : ''))) : el('span', { class: 'mut', text: '-' }),
-            r.jwt ? details('jwt:' + r.index, 'Giải mã JWT', el('pre', { class: 'code', text: r.jwt })) : null),
-          el('td', { class: 'nowrap' }, el('div', { class: 'btns' }, btn('Sửa', () => openRole(r), 'xs'),
+            r.jwt ? details('jwt:' + r.index, 'Giải mã chi tiết JWT', el('pre', { class: 'code', text: r.jwt })) : null),
+          el('td', { class: 'nowrap' }, el('div', { class: 'btns' },
+            btn('Sửa', () => openRole(r), 'xs sub'),
+            btn('Nhân bản', () => act('role-clone', { index: r.index }, 'rcl:' + r.index), 'xs'),
+            acc !== r.name ? btn('Đặt TK crawl', () => act('crawl-account', { role: r.name }), 'xs') : null,
             btn('Xóa', async () => { if (await confirmBox('Xóa vai trò ' + r.name + '?', 'Kết quả Test quyền của vai trò này trên các API sẽ bị bỏ.', 'Xóa vai trò', true)) act('role-delete', { index: r.index }); }, 'xs danger'))))),
-        { empty: empty('Chưa có vai trò', 'Thêm vai trò với token / cookie của từng tài khoản để Test quyền.', btn('+ Thêm vai trò', () => openRole(null), 'pri')) }));
+        { empty: empty('Chưa có vai trò nào',
+          'Dán thẳng 1 Request hoặc cURL từ Burp/DevTools để tự tách Token & Cookie, hoặc thêm vai trò Khách không đăng nhập chỉ với 1 cú bấm.',
+          [btn('Trích xuất từ Request / cURL', openQuickRoleImport, 'pri'), btn('+ Vai trò Khách', () => act('role-guest', {}))]) }),
+      branchRules.length ? el('div', { class: 'card pad' },
+        el('div', { class: 'toolbar' },
+          el('h2', { class: 'grow', text: 'Phạm vi vai trò riêng theo Nhánh (' + fmt(branchRules.length) + ')' }),
+          btn('+ Chỉnh phạm vi theo Nhánh / API', () => openRoleScopeModal('BRANCH', []), 'xs sub')),
+        el('div', { class: 'list' }, branchRules.map((br) => el('div', { class: 'li' },
+          el('b', { class: 'mono', text: br.prefix }),
+          el('div', { class: 'btns grow' }, Object.keys(br.roles || {}).map((rn) =>
+            tag(rn + ': ' + (br.roles[rn] ? 'Bật' : 'Tắt'), br.roles[rn] ? 'ok' : 'no'))),
+          btn('Sửa nhánh này', () => openRoleScopeModal('BRANCH', [br.prefix]), 'xs'))))) : null);
   }
 
   // ------------------------------------------------------------------------------------------ page: Chờ xử lý
@@ -982,6 +1870,7 @@
     const push = d ? d.push : [];
     const waiting = d ? d.waiting : [];
     const c = d ? d.counts : { missing: 0, unnamed: 0, bugs: 0 };
+    const g = (S.sum && S.sum.gate) || {};
     const live = new Set(held.map((h) => String(h.id)));
     for (const k of Object.keys(S.heldDrafts)) if (!live.has(k)) delete S.heldDrafts[k];
     const heldCards = held.map((h) => {
@@ -999,18 +1888,32 @@
         el('div', { class: 'why', text: [h.host, h.branch ? 'nhánh ' + h.branch : '', h.time ? 'lúc ' + h.time : ''].filter(Boolean).join(' · ') }),
         h.reason ? el('div', { class: 'why', text: 'Lý do chặn: ' + h.reason }) : null,
         h.timedOut ? el('div', { class: 'why', text: 'Trình duyệt đã bỏ kết nối; Cho qua sẽ gửi muộn.' }) : null,
-        details('held:' + h.id, cut ? 'Xem request (quá dài, chỉ xem)' : 'Xem / sửa request trước khi cho qua', ed,
-          edited ? el('div', { class: 'btns note' }, btn('Bỏ sửa', () => { delete S.heldDrafts[h.id]; render(); }, 'xs')) : null),
-        el('div', { class: 'btns' }, b('pass', edited ? 'Cho qua (bản đã sửa)' : 'Cho qua', 'pri'), b('pass-quiet', 'Cho qua, không lưu'), b('later', 'Để sau'), b('cancel', 'Hủy request', 'danger')));
+        details('held:' + h.id, cut ? 'Xem request (quá dài, chỉ xem)' : 'Xem / sửa trực tiếp Raw Request trước khi cho qua', ed,
+          el('div', { class: 'btns note' },
+            btn('Định dạng JSON', () => { const p = prettyHttp(ed.value, '\r\n\r\n'); if (p) { S.heldDrafts[h.id] = p; render(); } else toast('Body không phải JSON', true); }, 'xs'),
+            edited ? btn('Bỏ sửa', () => { delete S.heldDrafts[h.id]; render(); }, 'xs') : null,
+            h.host ? btn('Luôn trả 200 giả cho endpoint này', () => act('gate-quick-rule', { host: h.host, path: h.path, method: h.method, effect: 'FAKE_200' }), 'xs') : null)),
+        el('div', { class: 'btns' },
+          b('pass', edited ? 'Cho qua (gửi bản đã sửa)' : 'Cho qua (gửi tới Server)', 'pri'),
+          b('pass-quiet', 'Cho qua (ẩn Logger++)'),
+          b('later', 'Để sau (trả 200 giả)'),
+          b('cancel', 'Hủy request (Drop)', 'danger'),
+          btn('Mở cửa sổ sửa lớn', () => openHeldModal(h), 'sm')));
     });
     const remember = chk('Nhớ cho API này (Đẩy luôn / Không đẩy API này)', S.remember, { onchange: (e) => { S.remember = e.target.checked; } });
     return page(
-      head('Chờ xử lý', 'Mọi việc đang chờ bạn. Request đang chặn được giữ tối đa ' + (d ? d.heldWait : 10) + ' phút.'),
-      el('div', { class: 'toolbar' }, el('h2', { class: 'grow', text: 'Đang chặn (' + held.length + ')' }),
+      head('Chờ xử lý & Dừng Request',
+        'Bắt & dừng từng request trực tiếp trên Web (giữ tối đa ' + (d ? d.heldWait : 10) + ' phút). Bạn có thể sửa Raw Request rồi Cho qua, trả 200 giả để không tác động dữ liệu thật, hoặc Hủy request.',
+        [btn(g.on ? 'Tắt Cổng chặn' : 'Bật Dừng POST/PUT/PATCH/DELETE',
+          () => g.on ? act('gate-toggle', { on: false }) : act('gate-save', { on: true, scope: 'ALL_HOSTS', host: '', path: '', branch: '', methods: ['POST', 'PUT', 'PATCH', 'DELETE'], effect: 'ASK' }),
+          g.on ? 'danger' : 'sub'),
+        btn('Cấu hình Cổng chặn...', openGate, 'sm')]),
+      el('div', { class: 'toolbar' }, el('h2', { class: 'grow', text: 'Đang dừng tại Proxy (' + held.length + ')' }),
         held.length > 1 ? el('div', { class: 'btns' }, btn('Cho qua tất cả', () => heldAll('pass', 'Cho qua tất cả'), 'sm', 'heldall'),
           btn('Hủy tất cả', () => heldAll('cancel', 'Hủy tất cả'), 'sm danger', 'heldall')) : null),
-      held.length ? heldCards : el('div', { class: 'card' }, empty('Không có request nào đang chặn', 'Khi Cổng chặn giữ một request, nó hiện ở đây để bạn Cho qua, Để sau hoặc Hủy request.')),
-      el('p', { class: 'note', text: 'Cho qua: gửi tới server qua Burp. Cho qua, không lưu: gửi riêng, Logger++ không thấy. Để sau: giữ trên cây, trả 200 giả cho trình duyệt. Hủy request: không gửi.' }),
+      held.length ? heldCards : el('div', { class: 'card' }, empty('Không có request nào đang dừng',
+        'Bấm "Bật Dừng POST/PUT/PATCH/DELETE" (hoặc cấu hình Cổng chặn ở thanh trên) để mỗi request quan trọng đi vào đều dừng lại trên Web cho bạn sửa / cho qua / trả 200 giả.')),
+      el('p', { class: 'note', text: 'Cho qua: gửi tới server qua Burp · Cho qua (ẩn Logger++): gửi riêng · Để sau (trả 200 giả): server không nhận gì, trình duyệt nhận 200 giả để đi tiếp · Hủy request: cắt kết nối.' }),
       el('div', { class: 'toolbar' }, el('h2', { class: 'grow', text: 'Chờ đẩy (' + push.length + ')' }),
         push.length ? el('div', { class: 'btns' }, remember.box, btn('Đẩy tất cả', () => pushDo(push.map((p) => p.id), true), 'sm pri', 'push'),
           btn('Bỏ qua tất cả', () => pushDo(push.map((p) => p.id), false), 'sm', 'push')) : null),
@@ -1021,13 +1924,14 @@
       { sk: 't:push' }) : el('div', { class: 'card' }, empty('Không có gì chờ đẩy', 'Tự đẩy hỏi bạn khi API trùng hoặc không có trong Excel.')),
       el('div', { class: 'toolbar' }, el('h2', { class: 'grow', text: 'Chưa xếp nhánh (' + waiting.length + ')' }),
         waiting.length ? btn('Xác nhận tất cả', () => apiOp('confirm', waiting.filter((w) => !w.dup).map((w) => w.id)), 'sm sub', 'api:confirm') : null),
-      table(['API', 'Nhánh đề xuất', { t: 'Status', c: 'nowrap' }, '', ''], waiting.map((w) => el('tr', { class: 'click', tabindex: '0', onclick: () => openApi(w.id) },
-        el('td', { class: 'api' }, method(w.method), path(w.path)), el('td', { class: 'mut trunc', text: w.branch }),
-        el('td', { class: 'mono num', text: statusTxt(w.status) }),
-        el('td', null, tag(w.dup ? 'Trùng' : 'Mới', w.dup ? 'wa' : 'in')),
-        el('td', { class: 'nowrap', onclick: (e) => e.stopPropagation() }, el('div', { class: 'btns' },
-          w.dup ? btn('Giữ bản trùng', () => apiOp('keep-dup', [w.id]), 'xs sub') : btn('Xác nhận', () => apiOp('confirm', [w.id]), 'xs sub'),
-          btn('Đổi nhánh', () => openMove([w.id]), 'xs'), btn('Ẩn', () => apiOp('hide', [w.id]), 'xs'))))),
+      table(['API', 'Nhánh đề xuất', { t: 'Status', c: 'nowrap' }, '', ''], waiting.map((w) => el('tr', { class: 'click', tabindex: '0',
+        onclick: () => openApi(w.id), oncontextmenu: (ev) => apiCtx(ev, w) },
+      el('td', { class: 'api' }, method(w.method), path(w.path)), el('td', { class: 'mut trunc', text: w.branch }),
+      el('td', { class: 'mono num', text: statusTxt(w.status) }),
+      el('td', null, tag(w.dup ? 'Trùng' : 'Mới', w.dup ? 'wa' : 'in')),
+      el('td', { class: 'nowrap', onclick: (e) => e.stopPropagation() }, el('div', { class: 'btns' },
+        w.dup ? btn('Giữ bản trùng', () => apiOp('keep-dup', [w.id]), 'xs sub') : btn('Xác nhận', () => apiOp('confirm', [w.id]), 'xs sub'),
+        btn('Bỏ vào Path...', () => openAssignModal([w.id]), 'xs'), btn('Ẩn', () => apiOp('hide', [w.id]), 'xs'))))),
       { sk: 't:wait', empty: empty('Không có API chờ xếp nhánh', 'API mới sẽ hiện ở đây nếu Cài đặt bật "API mới cần xác nhận nhánh".') }),
       el('h2', { text: 'Việc khác' }),
       el('div', { class: 'card' },
@@ -1319,8 +2223,8 @@
   }
 
   // ------------------------------------------------------------------------------------------ render & poll
-  const RENDER = { 'tong-quan': pageHome, api: pageApis, nhanh: pageBranches, 'phan-quyen': pageMatrix, loi: pageBugs, 'vai-tro': pageRoles,
-    'cho-xu-ly': pageInbox, excel: pageExcel, server: pageServer, 'nhat-ky': pageLog, 'cai-dat': pageSettings };
+  const RENDER = { 'tong-quan': pageHome, api: pageApis, 'temp-path': pageTempPath, nhanh: pageBranches, 'phan-quyen': pageMatrix,
+    loi: pageBugs, 'vai-tro': pageRoles, 'cho-xu-ly': pageInbox, excel: pageExcel, server: pageServer, 'nhat-ky': pageLog, 'cai-dat': pageSettings };
 
   /** True while the user types in, or has text selected inside, #main: a poll must not wipe that. */
   function editing() {
@@ -1377,12 +2281,13 @@
         if (t !== S.raw[pg]) {
           S.raw[pg] = t;
           S.data[pg] = JSON.parse(t);
+          if (what === 'apis') S.data.api = S.data[pg];
           changed = true;
           if (pg === 'loi') S.bugMeta = null;
           if (pg === 'vai-tro') S.roleMeta = null;
         }
       }
-      if (pg === 'api' && arg) {
+      if ((pg === 'api' || pg === 'temp-path') && arg) {
         let t;
         try { t = await get('api', { id: arg }); } catch (e) {
           if (S.expired) throw e;
@@ -1414,7 +2319,8 @@
     S.route = r;
     const na = arg && /^\d+$/.test(arg) ? arg : null;
     if (na !== S.arg) { S.arg = na; S.detail = null; S.detailRaw = ''; }
-    if (pageChanged) { window.scrollTo(0, 0); S.sel.clear(); }
+    if (pageChanged) { window.scrollTo(0, 0); S.sel.clear(); S.lastChk = null; }
+    closeCtx();
     closeMenu();
     render();
     refresh(true);
@@ -1427,12 +2333,18 @@
     const out = [];
     const cmd = (label, sub, run) => out.push({ sec: 'Lệnh', label, sub, run });
     cmd(s.capture ? 'Tắt Ghi API' : 'Bật Ghi API', 'Ghi API mới từ Proxy vào nhánh đang chọn', () => act('capture', { on: !s.capture }));
+    cmd(s.tempPathMode ? 'Tắt chế độ Temp Path' : 'Bật hứng API vào Temp Path', 'API mới chảy vào Temp Path để bạn tự lựa bỏ vào Path', () => act('temp-mode', { on: !s.tempPathMode }));
+    cmd('Ghi sẵn nút sắp bấm (vd: button "A")', 'Chỉ tạo nhánh khi bấm nút có API đi vào', () => openStageModal());
     cmd(s.autoSend ? 'Tắt Tự gửi' : 'Bật Tự gửi', 'Test quyền ngay khi ghi API', () => act('auto-send', { on: !s.autoSend }));
-    cmd(g.on ? 'Tắt Cổng chặn' : 'Bật Cổng chặn', g.sentence || '', () => act('gate-toggle', { on: !g.on }));
-    cmd('Cấu hình Cổng chặn', 'Host, path, method, cách xử lý', openGate);
-    cmd('Tạo nhánh mới', 'Tạo và ghi API vào nhánh mới', openCreateBranch);
+    cmd(g.on ? 'Tắt Cổng chặn' : 'Bật Dừng POST/PUT/PATCH/DELETE', g.sentence || 'Dừng request để sửa / cho qua trên Web',
+      () => g.on ? act('gate-toggle', { on: false }) : act('gate-save', { on: true, scope: 'ALL_HOSTS', host: '', path: '', branch: '', methods: ['POST', 'PUT', 'PATCH', 'DELETE'], effect: 'ASK' }));
+    cmd('Cấu hình Cổng chặn & Dừng request', 'Host, path, method, cách xử lý', openGate);
+    cmd('Tạo nhánh mới', 'Tạo và ghi API vào nhánh mới', () => openCreateBranch());
     cmd('Đổi nhánh đang ghi', 'Đang ghi: ' + (s.branch || ''), openBranchPicker);
     cmd('Đổi tài khoản crawl', 'Đang dùng: ' + (s.account || ''), openAccount);
+    cmd('Trích xuất Vai trò từ Request / cURL / Cookie', 'Tự tách Token & Cookie (COOKIE_SET)', openQuickRoleImport);
+    cmd('Thêm vai trò Khách (Bỏ đăng nhập)', 'Tự xóa Authorization & Cookie khi gửi Test quyền', () => act('role-guest', {}));
+    cmd('Phạm vi vai trò theo Nhánh / API', 'Bật / tắt vai trò cho từng cụm chức năng', () => openRoleScopeModal('BRANCH', []));
     cmd('Test quyền chưa chạy', 'Gửi mọi lượt vai trò chưa test', () => act('api-act', { op: 'replay-untested', ids: [] }));
     if (s.queue && s.queue.total) cmd('Hủy gửi', 'Hủy request đang chờ trong hàng gửi', () => act('queue-cancel', {}));
     cmd('Nạp danh sách Excel', 'Dán bảng hoặc chọn file .xlsx / .csv', openExcel);
@@ -1451,6 +2363,7 @@
   function openPalette() {
     const root = $('#paletteRoot');
     if (!root.hidden) return;
+    closeCtx();
     const input = el('input', { class: 'pal-in', type: 'text', placeholder: 'Gõ lệnh, trang, nhánh, vai trò hoặc API...', 'aria-label': 'Tìm lệnh', autocomplete: 'off', spellcheck: 'false' });
     const list = el('div', { class: 'pal-list', role: 'listbox' });
     let items = [];
@@ -1522,8 +2435,37 @@
     });
     $('#capBtn').addEventListener('click', () => { if (S.sum) act('capture', { on: !S.sum.capture }, 'cap'); });
     $('#autoBtn').addEventListener('click', () => { if (S.sum) act('auto-send', { on: !S.sum.autoSend }, 'auto'); });
+    $('#tempBtn').addEventListener('click', () => { if (S.sum) act('temp-mode', { on: !S.sum.tempPathMode }, 'tmode'); });
+    $('#tempBtn').addEventListener('contextmenu', (ev) => {
+      const s = S.sum || {};
+      openCtx(ev, 'Temp Path (Vùng hứng API tạm)', [
+        { label: s.tempPathMode ? 'Tắt hứng API vào Temp Path' : 'Bật hứng API vào Temp Path', run: () => act('temp-mode', { on: !s.tempPathMode }, 'tmode') },
+        { label: 'Mở trang Temp Path để lựa bỏ vào Path', sub: fmt(s.tempPathCount || 0), run: () => { location.hash = '#/temp-path'; } }
+      ]);
+    });
+    $('#stageBtn').addEventListener('click', () => {
+      S.stageOpen = !S.stageOpen;
+      drawChrome();
+      if (S.stageOpen) { const n = $('#stageNameIn'); if (n) n.focus(); }
+    });
+    $('#stageBtn').addEventListener('contextmenu', (ev) => openCtx(ev, 'Nút sắp bấm (button "A")', [
+      { label: 'Ghi sẵn một hoặc nhiều nút sắp bấm...', run: () => openStageModal() },
+      ((S.sum && S.sum.armed) ? { label: 'Tắt chế độ đang chờ bấm', run: () => act('stage-arm', { id: '' }) } : null),
+      { label: 'Dọn các nút đã xuất hiện', run: () => act('stage-delete', { clearHit: true }) }
+    ]));
     $('#gateBtn').addEventListener('click', openGate);
+    $('#gateBtn').addEventListener('contextmenu', gateCtx);
     $('#branchBtn').addEventListener('click', openBranchPicker);
+    $('#branchBtn').addEventListener('contextmenu', (ev) => {
+      const cur = (S.sum && S.sum.branch) || 'Toppage';
+      openCtx(ev, 'Nhánh hiện tại: ' + cur, [
+        { label: 'Đổi nhánh đang ghi API...', run: openBranchPicker },
+        { label: 'Ghi sẵn nút sắp bấm dưới "' + cur + '"...', run: () => openStageModal(cur) },
+        { label: 'Tạo nhánh con dưới "' + cur + '"...', run: () => openCreateBranch(cur + ' > ') },
+        { label: 'Xem API trong "' + cur + '"', run: () => { S.bf = cur; S.tab.api = 'all'; location.hash = '#/api'; } },
+        { label: 'Mở quản lý Nhánh', run: () => { location.hash = '#/nhanh'; } }
+      ]);
+    });
     $('#accBtn').addEventListener('click', openAccount);
     $('#sideCmdBtn').addEventListener('click', openPalette);
     $('#nav').addEventListener('click', (e) => { if (e.target.closest && e.target.closest('a')) closeMenu(); });
@@ -1532,14 +2474,16 @@
     document.addEventListener('keydown', (e) => {
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
       if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); openPalette(); return; }
-      if (e.key === '/' && !typing && $('#modalRoot').hidden && $('#paletteRoot').hidden) { e.preventDefault(); q.focus(); q.select(); return; }
+      if (e.key === '/' && !typing && $('#modalRoot').hidden && $('#paletteRoot').hidden && $('#ctxRoot').hidden) { e.preventDefault(); q.focus(); q.select(); return; }
       if (e.key === 'Escape') {
+        if (closeCtx()) return;
         if (modalCloser) { modalCloser(); return; }
         if ($('#side').classList.contains('open')) { closeMenu(); return; }
         if (document.activeElement === q && q.value) { q.value = ''; S.q = ''; render(); return; }
-        if (S.route === 'api' && S.arg && !typing) location.hash = '#/api';
+        if ((S.route === 'api' || S.route === 'temp-path') && S.arg && !typing) location.hash = '#/' + S.route;
       }
     });
+    window.addEventListener('blur', closeCtx);
     $('#main').addEventListener('focusout', () => { setTimeout(() => { if (S.pending && !editing()) render(); }, 0); });
     document.addEventListener('selectionchange', () => { if (S.pending && !editing() && $('#modalRoot').hidden) render(); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });

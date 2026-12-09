@@ -259,9 +259,11 @@ class V1612WebAndUiTest {
         int mainClose = html.indexOf("</main>");
         int modalIdx = html.indexOf("id=\"modalRoot\"");
         int paletteIdx = html.indexOf("id=\"paletteRoot\"");
+        int ctxIdx = html.indexOf("id=\"ctxRoot\"");
         assertTrue(mainClose > 0, "</main> must exist");
         assertTrue(modalIdx > mainClose, "#modalRoot must live outside #main so polling never closes modals");
         assertTrue(paletteIdx > mainClose, "#paletteRoot must live outside #main");
+        assertTrue(ctxIdx > mainClose, "#ctxRoot right-click menu must live outside #main so polling never closes it");
 
         String css = resource("/web/app.css");
         assertTrue(css.contains("[hidden]{display:none!important}"), "General [hidden] rule required for flex/grid fields");
@@ -358,6 +360,169 @@ class V1612WebAndUiTest {
             wb.stopServerAndSync();
             assertEquals(0, wb.port());
             assertEquals(0, e.localWebPort());
+        } finally {
+            SwingUtilities.invokeAndWait(ui::dispose);
+            e.close();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void v1615StagedButtonsTempPathLiveInterceptAndRoleStudioTest(@TempDir Path dir) throws Exception {
+        Prefs prefs = Prefs.memory();
+        Workspaces ws = new Workspaces(prefs, Prefs.memory(), dir.resolve("wcrawl.jar").toString());
+        ws.setRoot(dir);
+        Engine e = new Engine(new UiPreview.DemoBridge(), prefs, null);
+        e.open(ws.start("p-1615", "V1615Test"));
+
+        MainPanel[] ref = new MainPanel[1];
+        SwingUtilities.invokeAndWait(() -> ref[0] = new MainPanel(e, ws, new UiSmokeTest.HeadlessHost(), "p-1615"));
+        MainPanel ui = ref[0];
+        try {
+            WebBridge wb = ui.web;
+            assertTrue((Boolean) wb.act("capture", Map.of("on", true)).get("ok"));
+            assertTrue((Boolean) wb.act("branch-create", Map.of("name", "Đơn hàng", "select", true)).get("ok"));
+            assertEquals("Đơn hàng", e.activeBranch().name());
+
+            // 1. Pre-written UI elements (button "A", button "B"): stay OFF the branch tree until clicked & real API arrives
+            Map<String, Object> stAdd = wb.act("stage-add", Map.of(
+                    "parent", "Đơn hàng",
+                    "nodeType", "button",
+                    "label", "A, B",
+                    "arm", true));
+            assertTrue((Boolean) stAdd.get("ok"));
+            assertEquals(2, e.stagedActions().size());
+            assertNotNull(e.armedStagedAction());
+            assertEquals("Đơn hàng > button \"A\"", e.armedStagedAction().fullPath());
+            assertEquals(null, e.branchByName("Đơn hàng > button \"A\""),
+                    "Armed button must NOT create an empty branch before a real API arrives");
+
+            // A static image filtered out by quickReject/filterReason must NOT materialize button "A"
+            Service svc = new Service("api.shop.test", 443, true);
+            byte[] staticReq = "GET /static/banner.png HTTP/1.1\r\nHost: api.shop.test\r\n\r\n".getBytes(StandardCharsets.UTF_8);
+            byte[] okResp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 12\r\n\r\n{\"ok\":true}\n"
+                    .getBytes(StandardCharsets.UTF_8);
+            e.onProxyMessage(new Engine.Message(svc, staticReq, okResp, "https://api.shop.test/static/banner.png"));
+            e.awaitCaptures();
+            assertEquals(null, e.branchByName("Đơn hàng > button \"A\""));
+            assertEquals(0, e.armedStagedAction().hits());
+
+            // Now user clicks button A on the website -> real API arrives -> branch materializes automatically!
+            byte[] btnAReq = "POST /api/v1/orders/approve HTTP/1.1\r\nHost: api.shop.test\r\nAuthorization: Bearer tokA\r\n\r\n{\"id\":9}"
+                    .getBytes(StandardCharsets.UTF_8);
+            e.onProxyMessage(new Engine.Message(svc, btnAReq, okResp, "https://api.shop.test/api/v1/orders/approve"));
+            e.awaitCaptures();
+            assertNotNull(e.branchByName("Đơn hàng > button \"A\""), "Branch must materialize when real API arrives");
+            assertEquals("button", e.nodeTypeOf("Đơn hàng > button \"A\"").id());
+            assertEquals(1, e.armedStagedAction().hits());
+            assertEquals(1, e.groupsUnder("Đơn hàng > button \"A\"").size());
+
+            // Disarm staged button and clean up hit staged actions
+            assertTrue((Boolean) wb.act("stage-arm", Map.of("id", "")).get("ok"));
+            assertEquals(null, e.armedStagedAction());
+            assertTrue((Boolean) wb.act("stage-delete", Map.of("clearHit", true)).get("ok"));
+            assertEquals(1, e.stagedActions().size()); // button "B" remains waiting
+
+            // 2. Additive Temp Path mode: routes new Proxy APIs to "Temp Path" without disturbing activeBranch ("Đơn hàng")
+            assertTrue((Boolean) wb.act("temp-mode", Map.of("on", true)).get("ok"));
+            assertTrue(e.isTempPathMode());
+            assertEquals("Đơn hàng", e.activeBranch().name(), "Temp Path must not overwrite user's selected branch");
+
+            byte[] tempReq = "GET /api/v1/cart/summary HTTP/1.1\r\nHost: api.shop.test\r\nCookie: sid=123; theme=dark\r\n\r\n"
+                    .getBytes(StandardCharsets.UTF_8);
+            e.onProxyMessage(new Engine.Message(svc, tempReq, okResp, "https://api.shop.test/api/v1/cart/summary"));
+            e.awaitCaptures();
+            List<ApiGroup> inTemp = e.groupsUnder(Engine.TEMP_PATH_BRANCH);
+            assertEquals(1, inTemp.size());
+            int tempGid = inTemp.get(0).gid();
+
+            Map<String, Object> sum1 = (Map<String, Object>) wb.read("summary", Map.of());
+            assertEquals(Boolean.TRUE, sum1.get("tempPathMode"));
+            assertEquals(1, ((Number) sum1.get("tempPathCount")).intValue());
+
+            // Pick API from Temp Path and assign it into "Đơn hàng > link \"Giỏ hàng\""
+            Map<String, Object> assignOk = wb.act("temp-assign", Map.of(
+                    "ids", List.of(tempGid),
+                    "target", "Đơn hàng",
+                    "nodeType", "link",
+                    "label", "Giỏ hàng",
+                    "confirm", true));
+            assertTrue((Boolean) assignOk.get("ok"));
+            assertEquals(0, e.groupsUnder(Engine.TEMP_PATH_BRANCH).size());
+            assertEquals("Đơn hàng > link \"Giỏ hàng\"", e.group(tempGid).branch());
+            assertEquals("link", e.nodeTypeOf("Đơn hàng > link \"Giỏ hàng\"").id());
+            assertFalse(e.group(tempGid).pending());
+
+            // 3. Quick Proxy endpoint rule (from right-click context menu) & Live TopHeld summary
+            Map<String, Object> quickGate = wb.act("gate-quick-rule", Map.of(
+                    "host", "api.shop.test",
+                    "path", "/api/v1/orders/approve?draft=1",
+                    "method", "POST",
+                    "effect", "FAKE_200"));
+            assertTrue((Boolean) quickGate.get("ok"));
+            assertEquals(ProxyGate.Scope.HOST_PATH, e.proxyGate().scope());
+            assertEquals("/api/v1/orders/approve", e.proxyGate().path());
+            assertEquals(ProxyGate.Effect.FAKE_200, e.proxyGate().effect());
+
+            ProxyInterceptQueue.PendingRequest held = e.proxyQueue().enqueue(
+                    svc, "POST", "/api/v1/pay", "https://api.shop.test/api/v1/pay",
+                    "Đơn hàng", "Cổng chặn", null, btnAReq);
+            Map<String, Object> sumHeld = (Map<String, Object>) wb.read("summary", Map.of());
+            List<Map<String, Object>> topHeld = (List<Map<String, Object>>) sumHeld.get("topHeld");
+            assertEquals(1, topHeld.size());
+            assertTrue(String.valueOf(topHeld.get(0).get("request")).contains("Bearer tokA"),
+                    "Live Intercept Bar must receive full unmasked raw request");
+            assertTrue((Boolean) wb.act("held", Map.of("id", held.id(), "do", "later")).get("ok"));
+
+            // 4. Fine-grained Role Studio: role-parse (cURL + splitCookies, JSON), clone, move, guest, scope, preview
+            Map<String, Object> parsedCurl = wb.act("role-parse", Map.of(
+                    "text", "curl 'https://api.shop.test/api/me' -H 'Authorization: Bearer secretJwt123' -b 'sid=abc; csrf=xyz' -H 'X-Tenant-Id: t9'",
+                    "splitCookies", true));
+            assertTrue((Boolean) parsedCurl.get("ok"));
+            assertEquals("cURL", parsedCurl.get("kind"));
+            List<Map<String, Object>> pHeaders = (List<Map<String, Object>>) parsedCurl.get("headers");
+            assertEquals(4, pHeaders.size()); // Authorization, X-Tenant-Id, COOKIE_SET sid, COOKIE_SET csrf
+            assertTrue(pHeaders.stream().anyMatch(h -> "COOKIE_SET".equals(h.get("mode")) && "sid".equals(h.get("name")) && "abc".equals(h.get("value"))));
+
+            Map<String, Object> parsedJson = wb.act("role-parse", Map.of(
+                    "text", "{\"data\":{\"access_token\":\"myRawUnmaskedToken999\"}}",
+                    "splitCookies", false));
+            assertTrue((Boolean) parsedJson.get("ok"));
+            List<Map<String, Object>> jHeaders = (List<Map<String, Object>>) parsedJson.get("headers");
+            assertEquals("Bearer myRawUnmaskedToken999", jHeaders.get(0).get("value"));
+
+            // Save new role, add Guest role, clone role, move roles, apply branch role scope, and preview headers
+            int baseRoles = e.roles().count();
+            assertTrue((Boolean) wb.act("role-save", Map.of(
+                    "index", -1,
+                    "name", "91_Manager_Test",
+                    "enabled", true,
+                    "headers", pHeaders)).get("ok"));
+            assertTrue((Boolean) wb.act("role-guest", Map.of("name", "99_Guest_Test")).get("ok"));
+            assertTrue((Boolean) wb.act("role-clone", Map.of("index", baseRoles, "name", "92_Staff_Test")).get("ok"));
+            assertEquals(baseRoles + 3, e.roles().count());
+            assertEquals("92_Staff_Test", e.roles().all().get(baseRoles + 1).name());
+
+            assertTrue((Boolean) wb.act("role-move", Map.of("index", baseRoles + 2, "delta", -1)).get("ok"));
+            assertEquals("99_Guest_Test", e.roles().all().get(baseRoles + 1).name());
+
+            assertTrue((Boolean) wb.act("role-scope", Map.of(
+                    "roles", List.of("99_Guest_Test"),
+                    "enable", false,
+                    "scope", "BRANCH",
+                    "targets", List.of("Đơn hàng"),
+                    "applyExisting", true)).get("ok"));
+            assertFalse(e.branchRules().isEmpty());
+
+            Map<String, Object> prev = wb.act("role-preview", Map.of(
+                    "id", tempGid,
+                    "headers", pHeaders));
+            assertTrue((Boolean) prev.get("ok"));
+            String afterReq = String.valueOf(prev.get("after"));
+            assertTrue(afterReq.contains("Authorization: Bearer secretJwt123"));
+            assertTrue(afterReq.contains("sid=abc"));
+            assertTrue(afterReq.contains("csrf=xyz"));
+            assertTrue(afterReq.contains("theme=dark"), "COOKIE_SET must preserve unrelated cookies on the request");
         } finally {
             SwingUtilities.invokeAndWait(ui::dispose);
             e.close();

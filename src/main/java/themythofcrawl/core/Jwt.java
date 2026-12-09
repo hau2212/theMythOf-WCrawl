@@ -64,4 +64,17 @@ public final class Jwt {
         }
         return blocks.isEmpty() ? "No JWT (eyJ...) found in this role's rules." : String.join("\n\n", blocks);
     }
+
+    /** V_16.15: payload claims of the first JWT in the text (empty when none / unreadable). */
+    public static Map<String, Object> claims(String text) {
+        Matcher m = JWT.matcher(Text.nz(text));
+        if (!m.find()) {
+            return Map.of();
+        }
+        try {
+            return Json.parseObject(decode(m.group(1).split("\\.")[1]));
+        } catch (RuntimeException e) {
+            return Map.of();
+        }
+    }
 }

@@ -104,15 +104,15 @@ final class V36RealtimeInterceptTest {
         try (InputStream in = Files.newInputStream(Path.of("version.properties"))) {
             props.load(in);
         }
-        // V_16.14_beta: pure java.base ServerSocket WebServer (works in Burp jlink JRE) + explicit Port dialog & custom port
+        // V_16.15_beta: Web Live Intercept bar, Right-Click Context Menu, Armed Staged Buttons, Additive Temp Path & Role Studio
         assertEquals("16", props.getProperty("major"));
-        assertEquals("14", props.getProperty("minor"));
+        assertEquals("15", props.getProperty("minor"));
         assertEquals("beta", props.getProperty("channel"));
-        assertEquals("V_16.14_beta", props.getProperty("releaseTag"));
-        assertEquals("16.14-beta", props.getProperty("versionName"));
-        assertEquals("theMythOf-JCrawl_V_16.14_beta.jar", props.getProperty("jarName"));
-        assertEquals("16.14-beta", Extension.VERSION);
-        assertEquals("16.14-beta", Diagnostics.VERSION);
+        assertEquals("V_16.15_beta", props.getProperty("releaseTag"));
+        assertEquals("16.15-beta", props.getProperty("versionName"));
+        assertEquals("theMythOf-JCrawl_V_16.15_beta.jar", props.getProperty("jarName"));
+        assertEquals("16.15-beta", Extension.VERSION);
+        assertEquals("16.15-beta", Diagnostics.VERSION);
 
         String wf = Files.readString(Path.of(".github/workflows/build.yml"), StandardCharsets.UTF_8);
         assertTrue(wf.contains("IMMUTABLE GUARD"), "CI workflow must preserve immutable release guard");

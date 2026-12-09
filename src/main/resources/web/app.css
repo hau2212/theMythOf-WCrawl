@@ -904,10 +904,243 @@ a.kpi:hover{text-decoration:none;border-color:var(--acc)}
 .toast.bad{background:#DC2626;color:#FFFFFF}
 
 /* ==========================================================================
+   V_16.15: LIVE INTERCEPT BAR, STAGED UI BUTTONS, TEMP PATH, CONTEXT MENU, ROLE STUDIO
+   ========================================================================== */
+.pill-cnt{
+  min-width:18px;
+  height:18px;
+  line-height:16px;
+  padding:0 5px;
+  border-radius:var(--r-pill);
+  font-size:11px;
+  font-weight:700;
+  text-align:center;
+  background:var(--acc);
+  color:var(--onacc);
+}
+
+/* Live Stopped / Held Request Bar (visible on every page whenever Proxy holds requests) */
+.heldbar{
+  padding:8px 18px;
+  background:var(--wab);
+  border-bottom:1px solid var(--wal);
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.heldbar-hd{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  flex-wrap:wrap;
+  font-size:12px;
+  color:var(--waf);
+}
+.heldbar-hd b{font-weight:700}
+.held-mini{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+  padding:6px 10px;
+  background:var(--panel);
+  border:1px solid var(--wal);
+  border-radius:var(--r-md);
+}
+.held-mini .p{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Pre-staged UI Element Bar (button "A" -> materializes only when clicked & API arrives) */
+.stagebar{
+  padding:8px 18px;
+  background:var(--sub);
+  border-bottom:1px solid var(--line);
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+}
+.stage-top{
+  display:flex;
+  align-items:center;
+  gap:7px;
+  flex-wrap:wrap;
+}
+.stage-title{
+  font-size:12px;
+  font-weight:600;
+  color:var(--fg2);
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  white-space:nowrap;
+}
+.stage-in{min-width:170px;max-width:260px;flex:1 1 180px}
+.stage-chips{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex-wrap:wrap;
+}
+.stage-chip{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  height:28px;
+  padding:0 9px;
+  border:1px dashed var(--line);
+  border-radius:var(--r-md);
+  background:var(--panel);
+  color:var(--fg2);
+  font-size:12px;
+  font-weight:500;
+  transition:border-color .14s,background .14s;
+}
+.stage-chip:hover{border-color:var(--acc);background:var(--hov);color:var(--fg)}
+.stage-chip.armed{
+  border-style:solid;
+  border-color:var(--acc);
+  background:var(--accbg);
+  color:var(--acc);
+  font-weight:600;
+  box-shadow:0 0 0 2px var(--accline);
+}
+.stage-chip.hit{
+  border-style:solid;
+  border-color:var(--okl);
+  background:var(--okb);
+  color:var(--okf);
+}
+.stage-x{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:16px;
+  height:16px;
+  border-radius:var(--r-xs);
+  color:var(--mut);
+  font-size:11px;
+  margin-left:2px;
+}
+.stage-x:hover{background:var(--bab);color:var(--baf)}
+
+/* NodeType badge (button / link / form / tab / modal / folder) */
+.ntype{
+  display:inline-flex;
+  align-items:center;
+  padding:1px 6px;
+  border-radius:var(--r-xs);
+  font-family:var(--mono);
+  font-size:10.5px;
+  font-weight:600;
+  border:1px solid var(--line);
+  background:var(--nob);
+  color:var(--mut);
+  flex-shrink:0;
+}
+.ntype.nt-button{background:var(--wab);color:var(--waf);border-color:var(--wal)}
+.ntype.nt-link{background:var(--inb);color:var(--inf);border-color:var(--inl)}
+.ntype.nt-form{background:var(--okb);color:var(--okf);border-color:var(--okl)}
+.ntype.nt-modal{background:var(--bab);color:var(--baf);border-color:var(--bal)}
+.ntype.nt-tab,.ntype.nt-icon{background:var(--accbg);color:var(--acc);border-color:var(--accline)}
+
+/* Temp Path Quick-Assign Card */
+.assign-card{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.assign-grid{
+  display:grid;
+  grid-template-columns:minmax(180px,1.5fr) 140px minmax(140px,1fr) auto;
+  gap:8px;
+  align-items:end;
+}
+.quick-paths{
+  display:flex;
+  align-items:center;
+  gap:5px;
+  flex-wrap:wrap;
+}
+
+/* Custom Right-Click Context Menu (#ctxRoot lives outside #main so polling never closes it) */
+.ctx-layer{
+  position:fixed;
+  inset:0;
+  z-index:85;
+}
+.ctx-menu{
+  position:fixed;
+  min-width:236px;
+  max-width:320px;
+  max-height:calc(100vh - 16px);
+  overflow-y:auto;
+  padding:5px;
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:var(--r-md);
+  box-shadow:var(--sh-lg);
+}
+.ctx-hd{
+  padding:5px 9px 4px;
+  font-size:11px;
+  font-weight:600;
+  color:var(--mut);
+  border-bottom:1px solid var(--line2);
+  margin-bottom:3px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.ctx-sep{
+  height:1px;
+  background:var(--line2);
+  margin:4px 3px;
+}
+.ctx-item{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  width:100%;
+  padding:6px 9px;
+  border-radius:var(--r-sm);
+  font-size:12.5px;
+  color:var(--fg);
+  text-align:left;
+}
+.ctx-item:hover,.ctx-item:focus-visible{
+  background:var(--accbg);
+  color:var(--acc);
+  outline:none;
+}
+.ctx-item.danger{color:var(--baf)}
+.ctx-item.danger:hover,.ctx-item.danger:focus-visible{background:var(--bab);color:var(--baf)}
+.ctx-sub{font-size:11px;color:var(--mut);flex-shrink:0}
+
+/* Role Studio extras */
+.import-box{
+  padding:10px 12px;
+  border:1px dashed var(--accline);
+  border-radius:var(--r-md);
+  background:var(--sub);
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.preview-split{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:10px;
+}
+.ord-btns{display:inline-flex;flex-direction:column;gap:2px}
+.ord-btns .btn{padding:0 5px;height:18px;font-size:10px;line-height:1}
+
+/* ==========================================================================
    RESPONSIVE & MOTION
    ========================================================================== */
 @media (max-width:1120px){
   .aside{flex:0 0 400px;width:400px}
+  .assign-grid{grid-template-columns:1fr 1fr}
 }
 @media (max-width:920px){
   .side{
@@ -925,6 +1158,7 @@ a.kpi:hover{text-decoration:none;border-color:var(--acc)}
   .search{order:5;flex:1 1 100%;max-width:none}
   .top-controls{margin-left:0;order:4;flex:1 1 100%}
   .pill-val{max-width:110px}
+  .heldbar,.stagebar{padding:8px 12px}
   .content{flex-direction:column}
   .page{padding:14px}
   .aside{
@@ -936,7 +1170,7 @@ a.kpi:hover{text-decoration:none;border-color:var(--acc)}
     border-left:0;
     border-top:1px solid var(--line);
   }
-  .rule-row{grid-template-columns:1fr 1fr}
+  .rule-row,.assign-grid,.preview-split{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important;animation:none!important}

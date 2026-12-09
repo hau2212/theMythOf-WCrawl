@@ -525,6 +525,21 @@ final class WebBridge implements WebModel {
             case "server-config" -> serverConfig(body);
             case "server-fetch" -> serverFetch();
             case "config-save" -> configSave(body);
+            case "temp-mode" -> tempMode(Json.bool(body, "on", false));
+            case "temp-assign" -> tempAssign(body);
+            case "stage-add" -> stageAdd(body);
+            case "stage-arm" -> stageArm(Json.str(body, "id", ""));
+            case "stage-materialize" -> stageMaterialize(Json.str(body, "id", ""));
+            case "stage-delete" -> stageDelete(body);
+            case "branch-node-type" -> branchNodeType(Json.str(body, "path", ""), Json.str(body, "nodeType", ""));
+            case "gate-quick-rule" -> gateQuickRule(body);
+            case "role-parse" -> roleParse(body);
+            case "role-clone" -> roleClone((int) Json.num(body, "index", -1), Json.str(body, "name", ""));
+            case "role-move" -> roleMove((int) Json.num(body, "index", -1), (int) Json.num(body, "delta", 0));
+            case "role-bulk" -> roleBulk(Json.bool(body, "enabled", true));
+            case "role-guest" -> roleGuest(Json.str(body, "name", ""));
+            case "role-scope" -> roleScope(body);
+            case "role-preview" -> rolePreview(body);
             default -> null;
         });
     }
@@ -648,7 +663,59 @@ final class WebBridge implements WebModel {
         o.put("autoPush", ui.autoPush.statusLine());
         o.put("pushWaiting", ui.autoPush.pending().size());
         o.put("workspace", e.workspaceName());
+        o.put("tempPathMode", e.isTempPathMode());
+        o.put("tempPathName", Engine.TEMP_PATH_BRANCH);
+        o.put("tempPathCount", e.groupsUnder(Engine.TEMP_PATH_BRANCH).size());
+        o.put("staged", stagedList());
+        Engine.StagedAction armed = e.armedStagedAction();
+        o.put("armed", armed == null ? null : armed.id());
+        List<Object> top = new ArrayList<>();
+        for (ProxyInterceptQueue.PendingRequest pr : e.proxyQueue().pending()) {
+            if (top.size() >= 5) {
+                break;
+            }
+            top.add(heldRow(pr));
+        }
+        o.put("topHeld", top);
+        List<Object> nts = new ArrayList<>();
+        for (themythofcrawl.model.NodeTypeCatalog.NodeType nt : e.nodeTypes().all()) {
+            nts.add(Map.of("id", nt.id(), "label", nt.label()));
+        }
+        o.put("nodeTypes", nts);
         return o;
+    }
+
+    private List<Object> stagedList() {
+        Engine e = ui.engine;
+        Engine.StagedAction armed = e.armedStagedAction();
+        List<Object> out = new ArrayList<>();
+        for (Engine.StagedAction a : e.stagedActions()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", a.id());
+            m.put("parent", a.parent());
+            m.put("nodeType", a.nodeType());
+            m.put("label", a.label());
+            m.put("fullPath", a.fullPath());
+            m.put("hits", a.hits());
+            m.put("armed", armed != null && armed.id().equals(a.id()));
+            m.put("onTree", e.branchByName(a.fullPath()) != null);
+            out.add(m);
+        }
+        return out;
+    }
+
+    private static Map<String, Object> heldRow(ProxyInterceptQueue.PendingRequest pr) {
+        Map<String, Object> a = new LinkedHashMap<>();
+        a.put("id", pr.id());
+        a.put("method", pr.method());
+        a.put("path", Text.nz(pr.path()));
+        a.put("host", pr.service() == null ? "" : pr.service().host());
+        a.put("branch", Text.nz(pr.branchName()));
+        a.put("reason", Text.nz(pr.reason()));
+        a.put("time", Text.nz(pr.timeHms()));
+        a.put("timedOut", pr.timedOut());
+        a.put("request", text(pr.originalRequest()));
+        return a;
     }
 
     private List<Object> apis() {
@@ -762,6 +829,8 @@ final class WebBridge implements WebModel {
             log.add(Map.of("time", Text.nz(l.time()), "text", Text.nz(l.text())));
         }
         a.put("log", log);
+        a.put("roleOverrides", new LinkedHashMap<>(g.roleOverrides()));
+        a.put("nodeType", ui.engine.nodeTypeOf(g.branch()).id());
         return a;
     }
 
@@ -819,6 +888,8 @@ final class WebBridge implements WebModel {
             m.put("bugs", c[1]);
             m.put("waiting", c[2]);
             m.put("active", b.name().equals(active));
+            m.put("nodeType", ui.engine.nodeTypeOf(b.name()).id());
+            m.put("temp", Hierarchy.same(b.name(), Engine.TEMP_PATH_BRANCH));
             list.add(m);
         }
         o.put("active", active);
@@ -945,9 +1016,38 @@ final class WebBridge implements WebModel {
             a.put("noAuth", r.strippedAuth());
             String jwt = Jwt.preview(rawTokens.toString());
             a.put("jwt", jwt.startsWith("No JWT") ? "" : jwt);
+            Map<String, Object> claims = Jwt.claims(rawTokens.toString());
+            Object exp = claims.get("exp");
+            long nowSec = System.currentTimeMillis() / 1000;
+            if (exp instanceof Number num) {
+                long left = num.longValue() - nowSec;
+                a.put("jwtExp", num.longValue());
+                a.put("jwtExpired", left <= 0);
+                a.put("jwtTtl", left <= 0 ? "ĐÃ HẾT HẠN" : ttlText(left));
+            }
+            for (String k : List.of("sub", "email", "username", "role", "roles")) {
+                if (claims.containsKey(k)) {
+                    a.put("jwtWho", k + "=" + claims.get(k));
+                    break;
+                }
+            }
+            int cookies = 0;
+            for (HeaderRule h : r.rules()) {
+                if (h.mode() == RuleMode.COOKIE_SET) {
+                    cookies++;
+                } else if ("cookie".equalsIgnoreCase(h.name()) && !h.mode().removes()) {
+                    cookies += Text.nz(h.value()).split(";").length;
+                }
+            }
+            a.put("cookies", cookies);
             list.add(a);
         }
         o.put("list", list);
+        List<Object> scopes = new ArrayList<>();
+        for (themythofcrawl.model.BranchRule br : ui.engine.branchRules()) {
+            scopes.add(Map.of("prefix", br.prefix(), "roles", new LinkedHashMap<>(br.roles())));
+        }
+        o.put("branchRules", scopes);
         String acc = ui.engine.crawlRoleOverride();
         o.put("account", Text.blank(acc) ? "" : acc);
         List<Object> tiers = new ArrayList<>();
@@ -1691,6 +1791,324 @@ final class WebBridge implements WebModel {
         ui.syncHeader();
         ui.shellChanged();
         return result(true, "Đã xóa vai trò: " + removed.name());
+    }
+
+    // ------------------------------------------------------------------------------------------------ V_16.15
+    private static String ttlText(long sec) {
+        if (sec >= 86400) {
+            return "còn " + (sec / 86400) + " ngày " + (sec % 86400 / 3600) + " giờ";
+        }
+        if (sec >= 3600) {
+            return "còn " + (sec / 3600) + " giờ " + (sec % 3600 / 60) + " phút";
+        }
+        return "còn " + Math.max(1, sec / 60) + " phút";
+    }
+
+    private void synced() {
+        matrixCache = null;
+        ui.syncHeader();
+        ui.shellChanged();
+    }
+
+    private List<ApiGroup> groupsOf(List<Object> ids) {
+        List<ApiGroup> gs = new ArrayList<>();
+        for (Object rawId : ids) {
+            if (rawId instanceof Number n) {
+                ApiGroup g = findGroup(n.intValue());
+                if (g != null) {
+                    gs.add(g);
+                }
+            }
+        }
+        return gs;
+    }
+
+    private Map<String, Object> tempMode(boolean on) {
+        ui.engine.setTempPathMode(on);
+        synced();
+        return result(true, on ? "Đã bật Temp Path: API mới vào '" + Engine.TEMP_PATH_BRANCH + "'"
+                : "Đã tắt Temp Path: API mới vào nhánh đích như cũ");
+    }
+
+    private Map<String, Object> tempAssign(Map<String, Object> body) {
+        List<ApiGroup> gs = groupsOf(Json.list(body, "ids"));
+        if (gs.isEmpty()) {
+            return result(false, "Chọn ít nhất 1 API để bỏ vào path");
+        }
+        String target = Json.str(body, "target", "").trim();
+        String nodeType = Json.str(body, "nodeType", "").trim();
+        String label = Json.str(body, "label", "").trim();
+        if (!label.isEmpty()) {
+            String leaf = Engine.formatElementLeaf(nodeType, label);
+            target = target.isEmpty() ? leaf : Hierarchy.normalize(target + Hierarchy.SEP + leaf);
+        }
+        if (target.isEmpty()) {
+            return result(false, "Chọn nhánh đích hoặc nhập tên nút / nhánh mới");
+        }
+        String clean = target.contains(">") ? Hierarchy.normalize(target) : target;
+        boolean existed = ui.engine.branchByName(clean) != null;
+        int n = ui.engine.moveToPath(gs, clean, "bỏ vào từ Temp Path (WCrawl Web)");
+        if (!nodeType.isEmpty() && (!existed || !label.isEmpty())) {
+            ui.engine.setPathNodeType(clean, nodeType);
+        }
+        if (Json.bool(body, "confirm", true)) {
+            ui.engine.confirm(gs, "");
+        }
+        synced();
+        return result(true, "Đã bỏ " + n + " API vào " + clean);
+    }
+
+    private Map<String, Object> stageAdd(Map<String, Object> body) {
+        List<String> labels = new ArrayList<>();
+        for (Object o : Json.list(body, "labels")) {
+            if (o != null) {
+                labels.add(String.valueOf(o));
+            }
+        }
+        String one = Json.str(body, "label", "");
+        if (!one.isBlank()) {
+            for (String part : one.split("[\\r\\n,]+")) {
+                labels.add(part);
+            }
+        }
+        List<Engine.StagedAction> added = ui.engine.addStagedActions(Json.str(body, "parent", ""),
+                Json.str(body, "nodeType", "button"), labels, Json.bool(body, "arm", false));
+        if (added.isEmpty()) {
+            return result(false, "Nhập tên nút sắp bấm (vd: A hoặc A, B, Lưu)");
+        }
+        if (Json.bool(body, "createNow", false)) {
+            for (Engine.StagedAction a : added) {
+                ui.engine.materializeStagedAction(a.id());
+            }
+        }
+        synced();
+        return result(true, "Đã ghi sẵn " + added.size() + " nút: " + added.get(0).fullPath()
+                + (Json.bool(body, "arm", false) ? " (đang chờ bấm)" : ""));
+    }
+
+    private Map<String, Object> stageArm(String id) {
+        if (!ui.engine.armStagedAction(id)) {
+            return result(false, "Nút ghi sẵn không còn tồn tại");
+        }
+        synced();
+        Engine.StagedAction a = ui.engine.armedStagedAction();
+        return result(true, a == null ? "Đã tắt chờ bấm: API mới vào nhánh đích như cũ"
+                : "Đang chờ bấm " + a.fullPath() + " - bấm nút đó trên web mục tiêu");
+    }
+
+    private Map<String, Object> stageMaterialize(String id) {
+        Branch b = ui.engine.materializeStagedAction(id);
+        if (b == null) {
+            return result(false, "Nút ghi sẵn không còn tồn tại");
+        }
+        synced();
+        return result(true, "Đã tạo trên cây: " + b.name());
+    }
+
+    private Map<String, Object> stageDelete(Map<String, Object> body) {
+        if (Json.bool(body, "clearHit", false)) {
+            int n = ui.engine.clearHitStagedActions();
+            synced();
+            return result(true, "Đã dọn " + n + " nút đã xuất hiện");
+        }
+        boolean ok = ui.engine.removeStagedAction(Json.str(body, "id", ""));
+        synced();
+        return result(ok, ok ? "Đã xóa nút ghi sẵn" : "Nút ghi sẵn không còn tồn tại");
+    }
+
+    private Map<String, Object> branchNodeType(String path, String nodeType) {
+        if (Text.blank(path)) {
+            return result(false, "Chưa chọn nhánh");
+        }
+        ui.engine.setPathNodeType(path.trim(), Text.blank(nodeType) ? null : nodeType.trim());
+        synced();
+        return result(true, "Đã đổi loại node: " + path.trim() + " = " + ui.engine.nodeTypeOf(path.trim()).label());
+    }
+
+    private Map<String, Object> gateQuickRule(Map<String, Object> body) {
+        String host = Json.str(body, "host", "").trim();
+        String path = Text.stripQuery(Json.str(body, "path", "").trim());
+        String method = Json.str(body, "method", "").trim().toUpperCase(Locale.ROOT);
+        ProxyGate.Effect effect = enumOf(ProxyGate.Effect.class, Json.str(body, "effect", ""), ProxyGate.Effect.ASK);
+        if (host.isEmpty() || path.isEmpty()) {
+            return result(false, "API này thiếu host hoặc path");
+        }
+        Set<String> methods = new LinkedHashSet<>();
+        if (!method.isEmpty()) {
+            methods.add(method);
+        }
+        ProxyGate.Settings s = new ProxyGate.Settings(true, ProxyGate.Scope.HOST_PATH, host, path, "", methods, effect);
+        String problem = s.problem();
+        if (problem != null) {
+            return result(false, problem);
+        }
+        ui.engine.setProxyGate(s);
+        ui.settings.load();
+        synced();
+        return result(true, "Cổng chặn: " + s.sentence());
+    }
+
+    private void commitRoles(List<Role> all) {
+        ui.engine.roles().setAll(all);
+        ui.engine.saveRoles();
+        for (ApiGroup g : ui.engine.groups()) {
+            ui.engine.syncRoles(g);
+        }
+        ui.roles.reload();
+        synced();
+    }
+
+    private Map<String, Object> roleParse(Map<String, Object> body) {
+        CredentialParserResult r = CredentialParserResult.of(Json.str(body, "text", ""), Json.bool(body, "splitCookies", false));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", !r.headers().isEmpty());
+        out.put("kind", r.kind());
+        out.put("headers", r.headers());
+        out.put("note", r.headers().isEmpty() ? "Không tìm thấy token / cookie / header xác thực nào"
+                : "Đọc được " + r.headers().size() + " luật từ " + r.kind());
+        return out;
+    }
+
+    /** Small adapter so the parser result is JSON-ready. */
+    private record CredentialParserResult(String kind, List<Object> headers) {
+        static CredentialParserResult of(String text, boolean split) {
+            themythofcrawl.rolereq.CredentialParser.Result r = themythofcrawl.rolereq.CredentialParser.parse(text, split);
+            List<Object> hs = new ArrayList<>();
+            for (HeaderRule h : r.rules()) {
+                hs.add(Map.of("name", Text.nz(h.name()), "value", Text.nz(h.value()), "mode", h.mode().name()));
+            }
+            return new CredentialParserResult(r.kind(), hs);
+        }
+    }
+
+    private Map<String, Object> roleClone(int index, String name) {
+        List<Role> all = new ArrayList<>(ui.engine.roles().all());
+        if (index < 0 || index >= all.size()) {
+            return result(false, "Không tìm thấy vai trò");
+        }
+        Role src = all.get(index);
+        String base = Text.blank(name) ? src.name() + " (bản sao)" : name.trim();
+        String nn = base;
+        int k = 2;
+        while (roleNameTaken(all, nn)) {
+            nn = base + " " + k++;
+        }
+        all.add(index + 1, new Role(nn, src.enabled(), new ArrayList<>(src.rules()), src.tier()));
+        commitRoles(all);
+        return result(true, "Đã nhân bản vai trò: " + nn);
+    }
+
+    private static boolean roleNameTaken(List<Role> all, String name) {
+        for (Role r : all) {
+            if (r.name().equalsIgnoreCase(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Map<String, Object> roleMove(int index, int delta) {
+        List<Role> all = new ArrayList<>(ui.engine.roles().all());
+        int to = index + (delta < 0 ? -1 : 1);
+        if (index < 0 || index >= all.size() || to < 0 || to >= all.size()) {
+            return result(false, "Không thể di chuyển thêm");
+        }
+        Role r = all.remove(index);
+        all.add(to, r);
+        commitRoles(all);
+        return result(true, "Đã đổi thứ tự: " + r.name());
+    }
+
+    private Map<String, Object> roleBulk(boolean enabled) {
+        List<Role> all = new ArrayList<>();
+        for (Role r : ui.engine.roles().all()) {
+            all.add(r.withEnabled(enabled));
+        }
+        if (all.isEmpty()) {
+            return result(false, "Chưa có vai trò nào");
+        }
+        commitRoles(all);
+        return result(true, (enabled ? "Đã bật " : "Đã tắt ") + all.size() + " vai trò");
+    }
+
+    private Map<String, Object> roleGuest(String name) {
+        List<Role> all = new ArrayList<>(ui.engine.roles().all());
+        String nn = Text.blank(name) ? "Khách (không đăng nhập)" : name.trim();
+        if (roleNameTaken(all, nn)) {
+            return result(false, "Đã có vai trò mang tên: " + nn);
+        }
+        List<HeaderRule> rules = new ArrayList<>();
+        for (String h : List.of("Authorization", "Cookie", "X-Auth-Token", "X-API-Key", "X-CSRF-Token", "X-XSRF-TOKEN")) {
+            rules.add(HeaderRule.of(h, RuleMode.REMOVE_TOKEN, RuleMode.REMOVE.name()));
+        }
+        all.add(new Role(nn, true, rules, Role.Tier.infer(nn, rules)));
+        commitRoles(all);
+        return result(true, "Đã thêm vai trò khách: " + nn);
+    }
+
+    private Map<String, Object> roleScope(Map<String, Object> body) {
+        List<String> names = new ArrayList<>();
+        for (Object o : Json.list(body, "roles")) {
+            if (o != null && !String.valueOf(o).isBlank()) {
+                names.add(String.valueOf(o));
+            }
+        }
+        if (names.isEmpty()) {
+            return result(false, "Chọn ít nhất 1 vai trò");
+        }
+        themythofcrawl.model.RoleScopes.Scope scope = enumOf(themythofcrawl.model.RoleScopes.Scope.class,
+                Json.str(body, "scope", ""), themythofcrawl.model.RoleScopes.Scope.BRANCH);
+        boolean enable = Json.bool(body, "enable", true);
+        List<Object> targets = new ArrayList<>();
+        if (scope == themythofcrawl.model.RoleScopes.Scope.API) {
+            targets.addAll(groupsOf(Json.list(body, "targets")));
+        } else if (scope == themythofcrawl.model.RoleScopes.Scope.BRANCH) {
+            for (Object o : Json.list(body, "targets")) {
+                if (o != null && !String.valueOf(o).isBlank()) {
+                    targets.add(String.valueOf(o).trim());
+                }
+            }
+        }
+        if (scope != themythofcrawl.model.RoleScopes.Scope.GLOBAL && targets.isEmpty()) {
+            return result(false, "Chọn nhánh / API áp dụng");
+        }
+        int n = ui.engine.applyRoleScope(names, enable, scope, targets, Json.bool(body, "applyExisting", true));
+        ui.roles.reload();
+        synced();
+        return result(true, (enable ? "Đã bật " : "Đã tắt ") + String.join(", ", names) + " cho "
+                + (scope == themythofcrawl.model.RoleScopes.Scope.GLOBAL ? "toàn bộ" : targets.size() + " mục")
+                + (n > 0 ? " (" + n + " API cập nhật)" : ""));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> rolePreview(Map<String, Object> body) {
+        ApiGroup g = findGroup((int) Json.num(body, "id", -1));
+        if (g == null) {
+            List<ApiGroup> all = ui.engine.groups();
+            g = all.isEmpty() ? null : all.get(all.size() - 1);
+        }
+        if (g == null) {
+            return result(false, "Chưa có API nào để xem trước");
+        }
+        List<HeaderRule> rules = new ArrayList<>();
+        for (Object item : Json.list(body, "headers")) {
+            if (item instanceof Map<?, ?> m) {
+                Map<String, Object> hm = (Map<String, Object>) m;
+                String hn = Json.str(hm, "name", "").trim();
+                if (!hn.isEmpty()) {
+                    rules.add(HeaderRule.of(hn, Json.str(hm, "value", ""), Json.str(hm, "mode", "REPLACE")));
+                }
+            }
+        }
+        byte[] orig = Blob.bytesOf(g.origRequest());
+        byte[] built = themythofcrawl.rolereq.RoleRules.INSTANCE.build(orig, rules);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("id", g.gid());
+        out.put("api", g.method() + " " + Text.shortPath(g.path(), 80));
+        out.put("before", text(orig));
+        out.put("after", text(built));
+        return out;
     }
 
     private Map<String, Object> excelLoadTsv(Map<String, Object> body) {
